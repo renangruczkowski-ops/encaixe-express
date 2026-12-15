@@ -1,0 +1,603 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#5b1530">
+<title>Encaixe Express · Quem cabe nessa vaga?</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fraunces:opsz,wght@9..144,500;9..144,700&family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+<style>
+:root{
+  --vinho:#5b1530; --vinho-2:#7a2343; --rose:#e8a5b4; --rose-2:#f6d6dd; --rose-3:#fbeaee;
+  --creme:#fff8f1; --creme-2:#f6ebe0; --tinta:#2a1219; --cinza:#7d6a70; --linha:#ecdcd8;
+  --ok:#1f7a55; --ok-bg:#e3f4ec; --no:#9a3b3b; --no-bg:#f8e6e3; --ouro:#c9915b;
+  --r:20px; --sh:0 10px 30px -12px rgba(91,21,48,.28); --sh2:0 2px 8px rgba(91,21,48,.08);
+  --ease:cubic-bezier(.2,.8,.2,1); --spring:cubic-bezier(.34,1.56,.64,1);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+html{-webkit-text-size-adjust:100%}
+body{font-family:Inter,system-ui,-apple-system,"Segoe UI",Roboto,sans-serif;color:var(--tinta);background:var(--creme);min-height:100vh;overflow-x:hidden}
+body::before{content:"";position:fixed;inset:-20%;z-index:-1;background:
+  radial-gradient(40% 30% at 85% 5%,rgba(232,165,180,.45),transparent 70%),
+  radial-gradient(35% 25% at 0% 40%,rgba(246,214,221,.7),transparent 70%),
+  radial-gradient(45% 35% at 100% 100%,rgba(201,145,91,.14),transparent 70%);
+  animation:drift 18s ease-in-out infinite alternate}
+@keyframes drift{to{transform:translate3d(-3%,2%,0) scale(1.05)}}
+.serif{font-family:Fraunces,Georgia,"DejaVu Serif",serif}
+button,input,select,textarea{font:inherit;color:inherit}
+.wrap{max-width:560px;margin:0 auto;padding:16px 16px 120px}
+
+/* header */
+header{display:flex;align-items:center;gap:12px;padding:6px 2px 14px}
+.logo{width:44px;height:44px;border-radius:14px;background:linear-gradient(145deg,var(--vinho-2),var(--vinho));display:grid;place-items:center;box-shadow:var(--sh);position:relative;overflow:hidden}
+.logo svg{width:26px;height:26px}
+.logo::after{content:"";position:absolute;inset:0;background:linear-gradient(120deg,transparent 30%,rgba(255,255,255,.35) 50%,transparent 70%);transform:translateX(-100%);animation:shine 4s 1s infinite}
+@keyframes shine{40%,100%{transform:translateX(100%)}}
+.brand b{display:block;font-size:19px;letter-spacing:-.02em}
+.brand span{font-size:12.5px;color:var(--cinza)}
+.hbtn{margin-left:auto;border:1px solid var(--linha);background:#fff;border-radius:12px;padding:9px 12px;font-size:13px;font-weight:600;cursor:pointer;box-shadow:var(--sh2);transition:transform .2s var(--ease)}
+.hbtn:active{transform:scale(.96)}
+
+/* hero/empty */
+.hero{background:linear-gradient(160deg,var(--vinho) 0%,#7d2747 100%);color:#fff;border-radius:26px;padding:22px 20px;box-shadow:var(--sh);position:relative;overflow:hidden;margin-bottom:16px}
+.hero h1{font-size:27px;line-height:1.08;font-weight:700;letter-spacing:-.01em}
+.hero p{opacity:.88;font-size:14.5px;margin-top:8px;line-height:1.45}
+.hero .dots{position:absolute;right:-30px;top:-30px;width:160px;height:160px;border-radius:50%;background:radial-gradient(circle,rgba(232,165,180,.55),transparent 65%);animation:pulse 5s ease-in-out infinite}
+@keyframes pulse{50%{transform:scale(1.15);opacity:.7}}
+.hero .row{display:flex;gap:8px;margin-top:16px;flex-wrap:wrap}
+.cta{border:0;border-radius:14px;padding:13px 16px;font-weight:700;font-size:15px;cursor:pointer;display:inline-flex;align-items:center;gap:8px;transition:transform .2s var(--ease),box-shadow .2s}
+.cta:active{transform:scale(.97)}
+.cta.light{background:#fff;color:var(--vinho);box-shadow:0 8px 20px -8px rgba(0,0,0,.35)}
+.cta.ghost{background:rgba(255,255,255,.14);color:#fff;border:1px solid rgba(255,255,255,.3)}
+.cta.main{background:linear-gradient(135deg,var(--vinho-2),var(--vinho));color:#fff;box-shadow:0 10px 22px -10px rgba(91,21,48,.7);width:100%;justify-content:center;font-size:16px;padding:15px}
+.cta.main:disabled{opacity:.45;cursor:not-allowed}
+
+/* stats */
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:16px}
+.stat{background:#fff;border:1px solid var(--linha);border-radius:16px;padding:10px 12px;box-shadow:var(--sh2)}
+.stat b{font-size:21px;display:block;font-variant-numeric:tabular-nums}
+.stat span{font-size:11.5px;color:var(--cinza)}
+
+/* tabs */
+.tabs{position:sticky;top:8px;z-index:20;display:grid;grid-template-columns:repeat(3,1fr);background:rgba(255,255,255,.85);backdrop-filter:blur(12px);-webkit-backdrop-filter:blur(12px);border:1px solid var(--linha);border-radius:16px;padding:5px;margin-bottom:14px;box-shadow:var(--sh2)}
+.tab{position:relative;z-index:1;border:0;background:none;padding:10px 4px;font-weight:600;font-size:14px;color:var(--cinza);cursor:pointer;border-radius:12px;transition:color .3s}
+.tab.on{color:#fff}
+.tab .n{display:inline-grid;place-items:center;min-width:19px;height:19px;padding:0 5px;border-radius:10px;font-size:11px;background:var(--rose-2);color:var(--vinho);margin-left:4px}
+.tab.on .n{background:rgba(255,255,255,.25);color:#fff}
+.pill{position:absolute;z-index:0;top:5px;bottom:5px;left:5px;border-radius:12px;background:linear-gradient(135deg,var(--vinho-2),var(--vinho));transition:transform .45s var(--spring),width .45s var(--spring);box-shadow:0 6px 14px -6px rgba(91,21,48,.6)}
+
+.view{display:none}
+.view.on{display:block;animation:viewIn .45s var(--ease)}
+@keyframes viewIn{from{opacity:0;transform:translateY(10px)}}
+
+/* cards & forms */
+.card{background:#fff;border:1px solid var(--linha);border-radius:var(--r);padding:16px;box-shadow:var(--sh2);margin-bottom:14px}
+.card h2{font-size:17px;letter-spacing:-.01em;display:flex;align-items:center;gap:8px}
+.card h2 .step{width:24px;height:24px;border-radius:8px;background:var(--rose-2);color:var(--vinho);display:grid;place-items:center;font-size:13px;font-weight:800}
+.card .sub{font-size:13px;color:var(--cinza);margin:4px 0 12px;line-height:1.4}
+.grid{display:grid;gap:10px}
+.g2{grid-template-columns:1fr 1fr}
+.g3{grid-template-columns:1fr 1fr 1fr}
+label.f{display:block;font-size:12px;font-weight:600;color:var(--cinza);margin-bottom:5px;letter-spacing:.01em}
+.in{width:100%;min-width:0;border:1.5px solid var(--linha);background:var(--creme);border-radius:12px;padding:12px;font-size:16px;outline:none;transition:border-color .2s,box-shadow .2s,background .2s}
+.in:focus{border-color:var(--rose);background:#fff;box-shadow:0 0 0 4px rgba(232,165,180,.28)}
+textarea.in{resize:vertical;min-height:120px;line-height:1.5}
+.chips{display:flex;flex-wrap:wrap;gap:6px}
+.chip{border:1.5px solid var(--linha);background:#fff;border-radius:999px;padding:7px 11px;font-size:13px;font-weight:600;cursor:pointer;transition:all .2s var(--ease);user-select:none}
+.chip.on{background:var(--vinho);border-color:var(--vinho);color:#fff;transform:translateY(-1px)}
+.dlabel{align-self:center;font-size:13px;font-weight:700;color:var(--vinho);margin-left:4px}
+select.in{appearance:none;-webkit-appearance:none;background-image:linear-gradient(45deg,transparent 50%,#7a2343 50%),linear-gradient(135deg,#7a2343 50%,transparent 50%);background-position:calc(100% - 18px) 50%,calc(100% - 12px) 50%;background-size:6px 6px;background-repeat:no-repeat;font-variant-numeric:tabular-nums;font-weight:600}
+.quick{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.quick button{border:1px dashed var(--rose);background:var(--rose-3);color:var(--vinho);border-radius:10px;padding:6px 9px;font-size:12px;font-weight:600;cursor:pointer}
+
+/* timeline */
+.tl{margin-top:14px;background:var(--creme);border-radius:14px;padding:12px;border:1px solid var(--linha)}
+.tl-top{display:flex;justify-content:space-between;font-size:12px;color:var(--cinza);font-weight:600;margin-bottom:8px}
+.tl-bar{position:relative;height:38px;border-radius:10px;background:repeating-linear-gradient(90deg,#fff 0 1px,transparent 1px 25%),linear-gradient(90deg,var(--rose-3),var(--rose-2));overflow:hidden}
+.tl-free{position:absolute;inset:0;display:grid;place-items:center;font-weight:700;color:var(--vinho);font-size:14px}
+.tl-fill{position:absolute;top:4px;bottom:4px;left:4px;border-radius:7px;background:linear-gradient(90deg,var(--vinho-2),var(--vinho));color:#fff;font-size:12px;font-weight:700;display:flex;align-items:center;padding-left:8px;white-space:nowrap;transform-origin:left;animation:grow .8s var(--spring) both}
+.tl-margin{position:absolute;top:4px;bottom:4px;border-radius:7px;background:repeating-linear-gradient(45deg,rgba(201,145,91,.35) 0 4px,transparent 4px 8px)}
+@keyframes grow{from{transform:scaleX(0)}}
+
+/* results */
+.res-head{display:flex;align-items:baseline;justify-content:space-between;margin:4px 2px 10px}
+.res-head h3{font-size:16px}
+.res-head span{font-size:12.5px;color:var(--cinza)}
+.match{position:relative;background:#fff;border:1.5px solid var(--linha);border-radius:18px;padding:14px;margin-bottom:10px;display:flex;gap:12px;align-items:center;cursor:pointer;transition:transform .25s var(--ease),border-color .25s,box-shadow .25s;animation:pop .55s var(--spring) both}
+.match:hover{transform:translateY(-2px);box-shadow:var(--sh)}
+.match.fit{border-color:rgba(31,122,85,.35)}
+.match.fit::before{content:"";position:absolute;left:-1.5px;top:14px;bottom:14px;width:4px;border-radius:4px;background:var(--ok)}
+.match.sel{border-color:var(--vinho);box-shadow:0 0 0 4px rgba(122,35,67,.12),var(--sh)}
+.match.nofit{opacity:.72;cursor:default;background:#fdfaf8}
+.match.nofit:hover{transform:none;box-shadow:none}
+@keyframes pop{from{opacity:0;transform:translateY(14px) scale(.97)}}
+.av{width:46px;height:46px;flex:none;border-radius:50%;display:grid;place-items:center;font-weight:800;font-size:17px;color:#fff;background:linear-gradient(135deg,var(--rose),var(--vinho-2))}
+.nofit .av{background:linear-gradient(135deg,#d9cfcf,#a99a9d)}
+.m-main{flex:1;min-width:0}
+.m-main b{font-size:16px}
+.m-main .meta{font-size:13px;color:var(--cinza);margin-top:2px}
+.tag{display:inline-flex;align-items:center;gap:5px;font-size:12px;font-weight:700;border-radius:999px;padding:4px 9px;margin-top:7px}
+.tag.ok{background:var(--ok-bg);color:var(--ok)}
+.tag.no{background:var(--no-bg);color:var(--no)}
+.go{flex:none;width:38px;height:38px;border-radius:12px;background:var(--rose-3);color:var(--vinho);display:grid;place-items:center;font-size:20px;transition:transform .3s var(--spring)}
+.match.sel .go{background:var(--vinho);color:#fff;transform:rotate(90deg)}
+details.others{margin-top:6px}
+details.others summary{cursor:pointer;font-size:13px;color:var(--cinza);font-weight:600;padding:8px 2px;list-style:none}
+details.others summary::before{content:"＋ "}
+details[open].others summary::before{content:"－ "}
+.empty{text-align:center;padding:26px 10px;color:var(--cinza);font-size:14px}
+.empty .big{font-size:40px;display:block;margin-bottom:6px;animation:float 3s ease-in-out infinite}
+@keyframes float{50%{transform:translateY(-6px)}}
+
+/* composer */
+.composer{background:linear-gradient(180deg,#fff,var(--creme));border:1.5px solid var(--vinho);border-radius:22px;padding:16px;margin-top:6px;box-shadow:var(--sh);animation:slideUp .5s var(--spring) both}
+@keyframes slideUp{from{opacity:0;transform:translateY(24px)}}
+.composer .who{display:flex;align-items:center;gap:10px;margin-bottom:10px}
+.composer .who .av{width:36px;height:36px;font-size:14px}
+.bubble{position:relative;background:#dff3e6;border-radius:16px 16px 4px 16px;padding:12px 14px;font-size:15px;line-height:1.5;margin:8px 0 12px 22px;box-shadow:var(--sh2);white-space:pre-wrap;animation:pop .5s .15s var(--spring) both}
+.bubble small{display:block;text-align:right;font-size:11px;color:#5c7a68;margin-top:4px}
+.actions{display:grid;grid-template-columns:1fr 1fr;gap:8px;margin-top:10px}
+.btn{border:1.5px solid var(--linha);background:#fff;border-radius:14px;padding:12px;font-weight:700;font-size:14px;cursor:pointer;display:flex;align-items:center;justify-content:center;gap:7px;transition:transform .2s var(--ease),background .2s}
+.btn:active{transform:scale(.97)}
+.btn.copy{background:linear-gradient(135deg,var(--vinho-2),var(--vinho));border-color:var(--vinho);color:#fff;grid-column:1/-1;font-size:16px;padding:15px;position:relative;overflow:hidden}
+.btn.copy.done{background:linear-gradient(135deg,#2a8f65,var(--ok));border-color:var(--ok)}
+.btn.wa{color:#1f7a55;border-color:rgba(31,122,85,.35)}
+.status-row{display:flex;gap:6px;margin-top:10px;flex-wrap:wrap}
+.status-row .btn{flex:1;font-size:13px;padding:10px}
+
+/* queue list */
+.q-item{display:flex;align-items:center;gap:12px;background:#fff;border:1px solid var(--linha);border-radius:16px;padding:12px;margin-bottom:8px;animation:pop .45s var(--spring) both}
+.q-item .pos{font-size:12px;font-weight:800;color:var(--rose);width:18px;text-align:center}
+.q-item .del{margin-left:auto;border:0;background:var(--no-bg);color:var(--no);border-radius:10px;width:34px;height:34px;cursor:pointer;font-size:16px;flex:none}
+.q-item .st{font-size:11px;font-weight:700;border-radius:999px;padding:3px 8px;background:var(--rose-3);color:var(--vinho);margin-left:6px}
+.q-item.out{animation:out .35s ease forwards}
+@keyframes out{to{opacity:0;transform:translateX(40px);height:0;padding:0;margin:0;border:0}}
+
+/* templates */
+.tpl{background:#fff;border:1px solid var(--linha);border-radius:16px;padding:14px;margin-bottom:10px}
+.tpl b{font-size:14px;color:var(--vinho)}
+.tpl p{font-size:14px;line-height:1.5;margin-top:6px;color:#4b343b}
+.tpl button{margin-top:10px;border:1px solid var(--linha);background:var(--creme);border-radius:10px;padding:7px 10px;font-size:12.5px;font-weight:700;cursor:pointer}
+
+/* toast & confetti */
+.toast{position:fixed;left:50%;bottom:28px;transform:translate(-50%,140%);background:var(--tinta);color:#fff;border-radius:14px;padding:13px 18px;font-weight:600;font-size:14.5px;box-shadow:0 14px 30px -10px rgba(0,0,0,.5);z-index:99;transition:transform .5s var(--spring);display:flex;gap:8px;align-items:center;max-width:92vw}
+.toast{visibility:hidden;transition:transform .5s var(--spring),visibility 0s .5s}
+.toast.on{transform:translate(-50%,0);visibility:visible;transition:transform .5s var(--spring),visibility 0s}
+.spark{position:fixed;z-index:98;width:9px;height:9px;border-radius:3px;pointer-events:none;animation:fly 1s ease-out forwards}
+@keyframes fly{to{transform:translate(var(--x),var(--y)) rotate(var(--r));opacity:0}}
+
+/* modal */
+.modal{position:fixed;inset:0;z-index:90;background:rgba(42,18,25,.45);backdrop-filter:blur(4px);display:none;align-items:flex-end;justify-content:center}
+.modal.on{display:flex;animation:fade .25s}
+@keyframes fade{from{opacity:0}}
+.sheet{background:var(--creme);width:100%;max-width:560px;border-radius:26px 26px 0 0;padding:20px 18px 30px;max-height:88vh;overflow:auto;animation:slideUp .45s var(--spring)}
+.sheet h3{font-size:22px;margin-bottom:6px}
+.guide-step{display:flex;gap:12px;margin-top:14px}
+.guide-step i{font-style:normal;flex:none;width:30px;height:30px;border-radius:10px;background:var(--vinho);color:#fff;display:grid;place-items:center;font-weight:800}
+.guide-step p{font-size:14.5px;line-height:1.5}
+.note{font-size:12px;color:var(--cinza);line-height:1.5;margin-top:10px}
+.foot{text-align:center;font-size:12px;color:var(--cinza);margin-top:20px;line-height:1.6}
+.foot button{background:none;border:0;color:var(--vinho);font-weight:700;cursor:pointer;text-decoration:underline;font-size:12px}
+@media (max-width:380px){.g3{grid-template-columns:1fr 1fr}.hero h1{font-size:24px}}
+@media (prefers-reduced-motion:reduce){*,*::before,*::after{animation-duration:.01ms!important;transition-duration:.01ms!important}}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <header>
+    <div class="logo" aria-hidden="true">
+      <svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="5" width="17" height="15" rx="3.5" stroke="#fff" stroke-width="1.8"/><path d="M3.5 9.5h17M8 3v4M16 3v4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><path d="m9 14.5 2 2 4-4" stroke="#f6d6dd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>
+    </div>
+    <div class="brand"><b class="serif">Encaixe Express</b><span>Desmarcou? Veja quem cabe na vaga.</span></div>
+    <button class="hbtn" id="btnGuide" type="button">Como usar</button>
+  </header>
+
+  <section class="hero" id="hero">
+    <div class="dots"></div>
+    <h1 class="serif">Uma cliente desmarcou?</h1>
+    <p>Informe a vaga, veja quem já pediu encaixe e copie um convite pronto para mandar no WhatsApp.</p>
+    <div class="row">
+      <button class="cta light" id="btnExample" type="button">✨ Testar com um exemplo</button>
+      <button class="cta ghost" id="btnStart" type="button">Usar com a minha fila</button>
+    </div>
+  </section>
+
+  <div class="stats">
+    <div class="stat"><b id="stQueue">0</b><span>na fila</span></div>
+    <div class="stat"><b id="stInv">0</b><span>convites feitos</span></div>
+    <div class="stat"><b id="stFilled">0</b><span>vagas preenchidas</span></div>
+  </div>
+
+  <nav class="tabs" id="tabs">
+    <div class="pill" id="pill"></div>
+    <button class="tab on" data-v="vaga" type="button">Vaga</button>
+    <button class="tab" data-v="fila" type="button">Fila <span class="n" id="nFila">0</span></button>
+    <button class="tab" data-v="msgs" type="button">Mensagens</button>
+  </nav>
+
+  <!-- VAGA -->
+  <section class="view on" id="v-vaga">
+    <div class="card">
+      <h2><span class="step">1</span>Qual horário abriu?</h2>
+      <p class="sub">Digite a janela que realmente ficou livre.</p>
+      <div class="grid">
+        <div><label class="f">Dia</label>
+          <div class="chips" id="dateChips"><span class="chip on" data-dd="0">Hoje</span><span class="chip" data-dd="1">Amanhã</span><span class="chip" data-dd="x">Outro dia</span><span class="dlabel" id="dLabel"></span></div>
+          <input class="in" type="date" id="vDate" style="display:none;margin-top:8px"></div>
+        <div class="grid g2">
+          <div><label class="f" for="vStart">Das</label><select class="in" id="vStart" data-time></select></div>
+          <div><label class="f" for="vEnd">Até</label><select class="in" id="vEnd" data-time></select></div>
+        </div>
+      </div>
+      <div style="margin-top:10px">
+        <label class="f">Margem para preparar o próximo atendimento</label>
+        <div class="chips" id="marginChips">
+          <span class="chip on" data-m="0">Sem margem</span><span class="chip" data-m="10">10 min</span><span class="chip" data-m="15">15 min</span><span class="chip" data-m="20">20 min</span>
+        </div>
+      </div>
+      <div class="tl" id="tl"></div>
+      <button class="cta main" id="btnFind" type="button" style="margin-top:14px">Ver quem cabe nessa vaga</button>
+    </div>
+    <div id="results"></div>
+  </section>
+
+  <!-- FILA -->
+  <section class="view" id="v-fila">
+    <div class="card">
+      <h2><span class="step">＋</span>Adicionar à fila de encaixe</h2>
+      <p class="sub">Só quem pediu para ser avisada. Use apelido se preferir.</p>
+      <form id="qForm" class="grid" autocomplete="off">
+        <div class="grid g2">
+          <div><label class="f" for="qName">Apelido</label><input class="in" id="qName" required maxlength="30" placeholder="Ex.: Ju"></div>
+          <div><label class="f" for="qPhone">WhatsApp (opcional)</label><input class="in" id="qPhone" inputmode="tel" placeholder="(11) 9…"></div>
+        </div>
+        <div><label class="f" for="qService">Serviço</label><input class="in" id="qService" required list="services" placeholder="Ex.: Esmaltação em gel"></div>
+        <datalist id="services"><option>Esmaltação em gel</option><option>Manutenção de alongamento</option><option>Alongamento em fibra</option><option>Pé e mão</option><option>Blindagem</option><option>Spa dos pés</option></datalist>
+        <div>
+          <label class="f">Duração</label>
+          <div class="chips" id="durChips"><span class="chip" data-d="45">45 min</span><span class="chip on" data-d="60">60 min</span><span class="chip" data-d="75">75 min</span><span class="chip" data-d="90">90 min</span><span class="chip" data-d="120">2 h</span></div>
+        </div>
+        <div>
+          <label class="f">Dias que pode</label>
+          <div class="chips" id="dayChips"></div>
+        </div>
+        <div class="grid g2">
+          <div><label class="f" for="qFrom">A partir das</label><select class="in" id="qFrom" data-time data-def="08:00"></select></div>
+          <div><label class="f" for="qTo">Até as</label><select class="in" id="qTo" data-time data-def="20:00"></select></div>
+        </div>
+        <button class="cta main" type="submit">Colocar na fila</button>
+      </form>
+    </div>
+    <div class="res-head"><h3>Fila de encaixe</h3><span>ordem de pedido</span></div>
+    <div id="qList"></div>
+  </section>
+
+  <!-- MENSAGENS -->
+  <section class="view" id="v-msgs">
+    <div class="card" style="background:var(--rose-3)">
+      <h2>8 mensagens por situação</h2>
+      <p class="sub" style="margin-bottom:0">Edite como você fala. Os campos entre colchetes são preenchidos na hora do convite.</p>
+    </div>
+    <div id="tplList"></div>
+  </section>
+
+  <p class="foot">Seus dados ficam salvos neste aparelho. O envio pelo WhatsApp é manual.<br>
+    <button type="button" id="btnExport">Fazer backup</button> · <button type="button" id="btnImport">Restaurar</button> · <button type="button" id="btnReset">Limpar tudo</button>
+    <input type="file" id="fileImport" accept="application/json" hidden>
+  </p>
+</div>
+
+<div class="toast" id="toast" role="status" aria-live="polite"></div>
+
+<div class="modal" id="guide" role="dialog" aria-modal="true" aria-labelledby="gTitle">
+  <div class="sheet">
+    <h3 class="serif" id="gTitle">Como usar em 3 passos</h3>
+    <div class="guide-step"><i>1</i><p><b>Monte a fila.</b> Quando uma cliente pedir um horário que já está cheio, pergunte se ela quer ser avisada. Anote apelido, serviço, duração, dias e horários.</p></div>
+    <div class="guide-step"><i>2</i><p><b>Abriu uma vaga?</b> Digite o dia e a janela que ficou livre. Reserve margem para preparar o próximo atendimento.</p></div>
+    <div class="guide-step"><i>3</i><p><b>Chame quem cabe.</b> Copie o convite e envie no WhatsApp. Se ela não puder ou não responder no prazo, chame a próxima. Tire da fila quem confirmou ou pediu para sair.</p></div>
+    <p class="note">A ferramenta não envia mensagens sozinha e não substitui a sua agenda. Ela resolve o momento em que um horário abre.</p>
+    <button class="cta main" style="margin-top:16px" id="gClose" type="button">Entendi</button>
+  </div>
+</div>
+
+<script>
+(() => {
+const $ = s => document.querySelector(s), $$ = s => [...document.querySelectorAll(s)];
+const KEY = 'encaixe-express-v2';
+const DAYS = ['Dom','Seg','Ter','Qua','Qui','Sex','Sáb'];
+const DAYS_FULL = ['domingo','segunda','terça','quarta','quinta','sexta','sábado'];
+
+const TEMPLATES = [
+  {id:'convite', t:'Convite para a fila', m:'Oi, [nome]! Esse dia já está preenchido. Quer que eu te avise se abrir um encaixe para [serviço]?'},
+  {id:'disp', t:'Disponibilidade', m:'Que dias e faixas de horário costumam funcionar para você? Assim eu só te chamo quando a vaga fizer sentido.'},
+  {id:'hoje', t:'Vaga de hoje', m:'Oi, [nome]! Abriu um horário hoje às [hora] para [serviço]. Você consegue vir?'},
+  {id:'outro', t:'Vaga de outro dia', m:'Oi, [nome]! Abriu um encaixe no dia [data], às [hora], para [serviço]. Quer ficar com esse horário?'},
+  {id:'conf', t:'Confirmação', m:'Combinado, [nome]. Vou te esperar [data] às [hora] para [serviço]. Se surgir algum imprevisto, me avisa por aqui.'},
+  {id:'prazo', t:'Prazo de resposta', m:'Vou segurar esse horário até [hora limite]. Se você puder vir, me confirma por aqui até lá.'},
+  {id:'preench', t:'Vaga preenchida', m:'Oi, [nome]! A vaga das [hora] já foi preenchida. Quer que eu te avise quando abrir outro encaixe?'},
+  {id:'sair', t:'Encerramento', m:'Combinado, [nome]. Tirei você da lista. Se quiser entrar de novo, é só me chamar.'}
+];
+
+const todayISO = () => { const d=new Date(); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); return d.toISOString().slice(0,10); };
+const toMin = t => { const [h,m]=(t||'0:0').split(':').map(Number); return h*60+m; };
+const fmt = m => { const h=Math.floor(m/60), mm=m%60; return mm ? `${h}h${String(mm).padStart(2,'0')}` : `${h}h`; };
+const dur = m => m>=60 ? (m%60 ? `${Math.floor(m/60)}h${m%60}` : `${m/60}h`) : `${m} min`;
+const dateBR = iso => { const [y,m,d]=iso.split('-'); return `${d}/${m}`; };
+const weekday = iso => new Date(iso+'T12:00:00').getDay();
+const esc = s => String(s).replace(/[&<>"']/g, c => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
+const uid = () => Math.random().toString(36).slice(2,9);
+
+let S = load();
+function load(){
+  try { const s = JSON.parse(localStorage.getItem(KEY)); if (s && Array.isArray(s.queue)) return s; } catch(e){}
+  return {queue:[], invites:0, filled:0, templates:{}, margin:0};
+}
+function save(){ try{ localStorage.setItem(KEY, JSON.stringify(S)); }catch(e){} renderStats(); }
+const tpl = id => S.templates[id] ?? TEMPLATES.find(t=>t.id===id).m;
+
+/* ---------- tabs ---------- */
+function movePill(){
+  const on = $('.tab.on'), pill = $('#pill');
+  pill.style.width = on.offsetWidth+'px';
+  pill.style.transform = `translateX(${on.offsetLeft-5}px)`;
+}
+function go(v){
+  $$('.tab').forEach(t=>t.classList.toggle('on', t.dataset.v===v));
+  $$('.view').forEach(x=>x.classList.toggle('on', x.id==='v-'+v));
+  movePill();
+  if (v==='fila') renderQueue();
+  if (v==='msgs') renderTemplates();
+}
+$$('.tab').forEach(t=>t.addEventListener('click',()=>go(t.dataset.v)));
+addEventListener('resize', movePill);
+
+/* ---------- chips ---------- */
+function chipGroup(sel, multi, onChange){
+  $(sel).addEventListener('click', e=>{
+    const c = e.target.closest('.chip'); if(!c) return;
+    if (multi) c.classList.toggle('on');
+    else $$(sel+' .chip').forEach(x=>x.classList.toggle('on', x===c));
+    onChange && onChange();
+  });
+}
+$('#dayChips').innerHTML = DAYS.map((d,i)=>`<span class="chip ${i>0&&i<7?'on':''}" data-w="${i}">${d}</span>`).join('');
+chipGroup('#durChips', false);
+chipGroup('#dayChips', true);
+chipGroup('#marginChips', false, ()=>{ S.margin = +$('#marginChips .chip.on').dataset.m; save(); drawTimeline(); if(lastResults) find(); });
+
+/* ---------- vaga ---------- */
+function vaga(){
+  return {date:$('#vDate').value, start:toMin($('#vStart').value), end:toMin($('#vEnd').value), margin:S.margin||0};
+}
+function drawTimeline(fill){
+  const v = vaga(), len = v.end - v.start;
+  if (!$('#vStart').value || !$('#vEnd').value || len<=0){
+    $('#tl').innerHTML = `<div class="tl-top"><span>Escolha o início e o fim da vaga</span></div><div class="tl-bar"><div class="tl-free" style="font-weight:600;color:var(--cinza)">aguardando horário</div></div>`; return;
+  }
+  let inner = `<div class="tl-free">${dur(len)} livres</div>`;
+  if (fill){
+    const pct = Math.min(100, fill.dur/len*100), mp = Math.min(100-pct, v.margin/len*100), off=(fill.start-v.start)/len*100;
+    inner = `<div class="tl-fill" style="left:calc(${off}% + 4px);width:calc(${pct}% - 8px)">${esc(fill.name)} · ${fmt(fill.start)}–${fmt(fill.start+fill.dur)}</div>`+
+      (mp>0?`<div class="tl-margin" style="left:${off+pct}%;width:${mp}%"></div>`:'');
+  }
+  $('#tl').innerHTML = `<div class="tl-top"><span>${fmt(v.start)}</span><span>${v.date?dateBR(v.date)+' · '+DAYS_FULL[weekday(v.date)]:''}</span><span>${fmt(v.end)}</span></div><div class="tl-bar">${inner}</div>`;
+}
+$$('select[data-time]').forEach(sel=>{ let h=sel.dataset.def?'':'<option value="">--:--</option>';
+  for(let m=6*60;m<=23*60;m+=15){ const v=`${String(Math.floor(m/60)).padStart(2,'0')}:${String(m%60).padStart(2,'0')}`; h+=`<option value="${v}">${v}</option>`; }
+  sel.innerHTML=h; if(sel.dataset.def) sel.value=sel.dataset.def; });
+function setDay(dd){
+  $$('#dateChips .chip').forEach(c=>c.classList.toggle('on', c.dataset.dd===String(dd)));
+  if(dd==='x'){ $('#vDate').style.display='block'; $('#vDate').focus(); }
+  else { $('#vDate').style.display='none'; const d=new Date(); d.setDate(d.getDate()+(+dd)); d.setMinutes(d.getMinutes()-d.getTimezoneOffset()); $('#vDate').value=d.toISOString().slice(0,10); }
+  dayLabel(); drawTimeline(); if(lastResults) find();
+}
+function dayLabel(){ const v=$('#vDate').value; $('#dLabel').textContent = v ? `${dateBR(v)} · ${DAYS_FULL[weekday(v)]}` : ''; }
+$('#dateChips').addEventListener('click',e=>{ const c=e.target.closest('.chip'); if(c) setDay(c.dataset.dd); });
+['#vDate','#vStart','#vEnd'].forEach(s=>['input','change'].forEach(ev=>$(s).addEventListener(ev,()=>{dayLabel(); drawTimeline(); if(lastResults) find();})));
+
+function check(c, v){
+  const wd = weekday(v.date);
+  if (!c.days.includes(wd)) return {ok:false, why:`Não pode ${DAYS_FULL[wd]}`};
+  const start = Math.max(v.start, toMin(c.from));
+  const limit = Math.min(v.end, toMin(c.to));
+  const need = c.dur + v.margin;
+  if (start >= v.end) return {ok:false, why:`Só pode a partir das ${fmt(toMin(c.from))}`};
+  if (start + need > limit){
+    if (toMin(c.from) > v.start) return {ok:false, why:`Só a partir das ${fmt(toMin(c.from))}: faltam ${start+need-limit} min`};
+    return {ok:false, why:`${dur(c.dur)} de serviço não cabe na vaga`};
+  }
+  return {ok:true, start, why:`Cabe: ${fmt(start)}–${fmt(start+c.dur)}`};
+}
+
+let lastResults = null, selected = null;
+function find(scroll){
+  const v = vaga();
+  if (!v.date || !$('#vStart').value || !$('#vEnd').value || v.end<=v.start){ toast('⚠️ Informe o dia e a janela da vaga'); return; }
+  const list = S.queue.filter(c=>c.status!=='done').map(c=>({c, r:check(c,v)}));
+  const fit = list.filter(x=>x.r.ok), no = list.filter(x=>!x.r.ok);
+  lastResults = {fit,no,v};
+  if (selected && !fit.find(x=>x.c.id===selected)) selected = null;
+  let h = `<div class="res-head"><h3>${fit.length ? (fit.length===1?'1 cliente cabe nessa vaga':fit.length+' clientes cabem nessa vaga') : 'Ninguém da fila cabe'}</h3><span>${fmt(v.start)}–${fmt(v.end)}</span></div>`;
+  if (!S.queue.length) h += `<div class="empty"><span class="big">💅</span>Sua fila está vazia. Adicione quem pediu encaixe na aba <b>Fila</b> ou toque em <b>Testar com um exemplo</b>.</div>`;
+  else if (!fit.length) h += `<div class="empty"><span class="big">🗓️</span>Nenhuma cliente da fila encaixa nesse intervalo. Veja os motivos abaixo.</div>`;
+  h += fit.map((x,i)=>card(x,true,i)).join('');
+  if (no.length) h += `<details class="others" ${fit.length?'':'open'}><summary>${no.length} não ${no.length>1?'cabem':'cabe'} nessa vaga</summary>${no.map((x,i)=>card(x,false,i)).join('')}</details>`;
+  h += `<div id="composer"></div>`;
+  $('#results').innerHTML = h;
+  $$('#results .match.fit').forEach(el=>el.addEventListener('click',()=>pick(el.dataset.id)));
+  drawTimeline(selected ? fillFor(selected) : null);
+  if (selected) compose(selected, false);
+  if (scroll) $('#results').scrollIntoView({behavior:'smooth', block:'start'});
+}
+function card(x, ok, i){
+  const c=x.c;
+  return `<div class="match ${ok?'fit':'nofit'} ${selected===c.id?'sel':''}" data-id="${c.id}" style="animation-delay:${i*90}ms">
+    <div class="av">${esc(c.name.trim()[0]||'?').toUpperCase()}</div>
+    <div class="m-main"><b>${esc(c.name)}</b><div class="meta">${esc(c.service)} · ${dur(c.dur)} · ${c.days.length===7?'todos os dias':c.days.map(d=>DAYS[d]).join(', ')} · ${fmt(toMin(c.from))}–${fmt(toMin(c.to))}</div>
+    <span class="tag ${ok?'ok':'no'}">${ok?'✓':'✕'} ${esc(x.r.why)}</span></div>
+    ${ok?'<div class="go">›</div>':''}</div>`;
+}
+function fillFor(id){ const x = lastResults && lastResults.fit.find(x=>x.c.id===id); return x ? {name:x.c.name, start:x.r.start, dur:x.c.dur} : null; }
+
+function pick(id){
+  selected = id;
+  $$('#results .match').forEach(el=>el.classList.toggle('sel', el.dataset.id===id));
+  drawTimeline(fillFor(id));
+  compose(id, true);
+}
+function fillMsg(text, c, start, v){
+  const hl = new Date(); hl.setMinutes(hl.getMinutes()+30);
+  return text.replaceAll('[nome]', c.name).replaceAll('[serviço]', c.service.toLowerCase())
+    .replaceAll('[hora limite]', `${hl.getHours()}h${String(hl.getMinutes()).padStart(2,'0')}`)
+    .replaceAll('[hora]', fmt(start)).replaceAll('[data]', dateBR(v.date));
+}
+function compose(id, scroll){
+  const x = lastResults.fit.find(x=>x.c.id===id); if(!x) return;
+  const c = x.c, v = lastResults.v, isToday = v.date===todayISO();
+  const tid = isToday ? 'hoje' : 'outro';
+  const msg = fillMsg(tpl(tid), c, x.r.start, v);
+  $('#composer').innerHTML = `<div class="composer" id="comp">
+    <div class="who"><div class="av">${esc(c.name[0]).toUpperCase()}</div><div><b>Convite para ${esc(c.name)}</b><div class="meta" style="font-size:12.5px;color:var(--cinza)">${isToday?'Vaga de hoje':'Vaga de outro dia'} · ${fmt(x.r.start)} · ${esc(c.service)}</div></div></div>
+    <label class="f" for="msg">Mensagem editável</label>
+    <textarea class="in" id="msg">${esc(msg)}</textarea>
+    <div class="bubble" id="preview">${esc(msg)}<small>prévia · ${new Date().toTimeString().slice(0,5)} ✓✓</small></div>
+    <div class="actions">
+      <button class="btn copy" id="btnCopy" type="button">📋 Copiar convite</button>
+      <button class="btn wa" id="btnWa" type="button">Abrir no WhatsApp</button>
+      <button class="btn" id="btnDeadline" type="button">+ Prazo de resposta</button>
+    </div>
+    <div class="status-row">
+      <button class="btn" id="btnYes" type="button">✓ Ela confirmou</button>
+      <button class="btn" id="btnNext" type="button">Chamar a próxima</button>
+    </div>
+  </div>`;
+  const ta = $('#msg');
+  ta.addEventListener('input',()=>{ $('#preview').firstChild.textContent = ta.value; });
+  $('#btnCopy').addEventListener('click', e=>copy(ta.value, e.currentTarget, c));
+  $('#btnWa').addEventListener('click', ()=>{
+    const n = (c.phone||'').replace(/\D/g,''); const num = n ? (n.length<=11?'55'+n:n) : '';
+    window.open(`https://wa.me/${num}?text=${encodeURIComponent(ta.value)}`, '_blank', 'noopener');
+    markInvited(c);
+  });
+  $('#btnDeadline').addEventListener('click', ()=>{ ta.value = ta.value.trim()+'\n\n'+fillMsg(tpl('prazo'), c, x.r.start, v); ta.dispatchEvent(new Event('input')); });
+  $('#btnYes').addEventListener('click', ()=>{
+    c.status='done'; S.filled++; save();
+    const conf = fillMsg(tpl('conf'), c, x.r.start, v);
+    ta.value = conf; ta.dispatchEvent(new Event('input'));
+    toast(`🎉 Vaga preenchida com ${c.name}. Copie a confirmação.`); burst($('#btnYes'));
+    $('#btnYes').disabled = $('#btnNext').disabled = true;
+    setTimeout(()=>{ selected=null; find(); }, 4200);
+  });
+  $('#btnNext').addEventListener('click', ()=>{
+    const i = lastResults.fit.findIndex(y=>y.c.id===id), nx = lastResults.fit[i+1];
+    if (nx) pick(nx.c.id); else toast('Não há mais ninguém compatível nessa vaga');
+  });
+  if (scroll) setTimeout(()=>$('#comp').scrollIntoView({behavior:'smooth', block:'center'}), 120);
+}
+function markInvited(c){ if(!c.invited){ c.invited=true; c.status='convidada'; } S.invites++; save(); }
+async function copy(text, btn, c){
+  try { await navigator.clipboard.writeText(text); }
+  catch(e){ const t=document.createElement('textarea'); t.value=text; document.body.appendChild(t); t.select(); try{document.execCommand('copy')}catch(_){} t.remove(); }
+  btn.classList.add('done'); btn.innerHTML='✓ Convite copiado';
+  burst(btn); toast('Copiado! Cole na conversa com '+c.name+' no WhatsApp.');
+  markInvited(c);
+  setTimeout(()=>{ btn.classList.remove('done'); btn.innerHTML='📋 Copiar convite'; }, 2600);
+}
+$('#btnFind').addEventListener('click', ()=>find(true));
+
+/* ---------- fila ---------- */
+$('#qForm').addEventListener('submit', e=>{
+  e.preventDefault();
+  const days = $$('#dayChips .chip.on').map(x=>+x.dataset.w);
+  if (!days.length){ toast('Escolha pelo menos um dia'); return; }
+  if (toMin($('#qTo').value) <= toMin($('#qFrom').value)){ toast('O horário final precisa ser depois do inicial'); return; }
+  S.queue.push({id:uid(), name:$('#qName').value.trim(), phone:$('#qPhone').value.trim(), service:$('#qService').value.trim(),
+    dur:+$('#durChips .chip.on').dataset.d, days, from:$('#qFrom').value, to:$('#qTo').value, status:'fila', at:Date.now()});
+  save(); renderQueue(); toast(`${$('#qName').value.trim()} entrou na fila 💅`);
+  $('#qName').value=''; $('#qPhone').value=''; $('#qService').value=''; $('#qName').focus();
+});
+function renderQueue(){
+  const q = S.queue.filter(c=>c.status!=='done');
+  $('#qList').innerHTML = q.length ? q.map((c,i)=>`<div class="q-item" data-id="${c.id}" style="animation-delay:${i*60}ms">
+    <span class="pos">${i+1}</span><div class="av" style="width:38px;height:38px;font-size:15px">${esc(c.name[0]||'?').toUpperCase()}</div>
+    <div class="m-main"><b>${esc(c.name)}</b>${c.status==='convidada'?'<span class="st">convidada</span>':''}
+    <div class="meta">${esc(c.service)} · ${dur(c.dur)} · ${c.days.length===7?'todos os dias':c.days.map(d=>DAYS[d]).join(', ')} · ${fmt(toMin(c.from))}–${fmt(toMin(c.to))}</div></div>
+    <button class="del" type="button" aria-label="Tirar ${esc(c.name)} da fila">✕</button></div>`).join('')
+    : `<div class="empty"><span class="big">📝</span>Ninguém na fila ainda.</div>`;
+  $$('#qList .del').forEach(b=>b.addEventListener('click',()=>{
+    const el=b.closest('.q-item'), id=el.dataset.id; el.classList.add('out');
+    setTimeout(()=>{ S.queue=S.queue.filter(c=>c.id!==id); save(); renderQueue(); }, 330);
+  }));
+}
+
+/* ---------- templates ---------- */
+function renderTemplates(){
+  $('#tplList').innerHTML = TEMPLATES.map((t,i)=>`<div class="tpl" style="animation:pop .45s ${i*50}ms var(--spring) both"><b>${i+1}. ${t.t}</b>
+    <p contenteditable="true" spellcheck="true" data-id="${t.id}">${esc(tpl(t.id))}</p><button type="button" data-c="${t.id}">Copiar texto</button></div>`).join('');
+  $$('#tplList p').forEach(p=>p.addEventListener('blur',()=>{ S.templates[p.dataset.id]=p.textContent.trim(); save(); }));
+  $$('#tplList button').forEach(b=>b.addEventListener('click',async()=>{
+    const t = $(`#tplList p[data-id="${b.dataset.c}"]`).textContent;
+    try{ await navigator.clipboard.writeText(t); }catch(e){}
+    toast('Texto copiado'); burst(b);
+  }));
+}
+
+/* ---------- example ---------- */
+function loadExample(){
+  const all=[0,1,2,3,4,5,6];
+  S.queue = [
+    {id:'ju', name:'Ju', phone:'', service:'Esmaltação em gel', dur:60, days:all, from:'09:00', to:'19:00', status:'fila', at:1},
+    {id:'bia', name:'Bia', phone:'', service:'Manutenção de alongamento', dur:90, days:all, from:'16:00', to:'20:00', status:'fila', at:2},
+    {id:'carol', name:'Carol', phone:'', service:'Pé e mão', dur:75, days:[6], from:'08:00', to:'14:00', status:'fila', at:3}
+  ];
+  S.margin = 0; save();
+  setDay(0); $('#vStart').value='15:00'; $('#vEnd').value='16:30';
+  $$('#marginChips .chip').forEach(c=>c.classList.toggle('on', c.dataset.m==='0'));
+  go('vaga'); selected=null; find(true);
+  toast('Exemplo carregado: vaga das 15h às 16h30');
+}
+$('#btnExample').addEventListener('click', loadExample);
+$('#btnStart').addEventListener('click', ()=>{ go(S.queue.length?'vaga':'fila'); (S.queue.length?$('#vStart'):$('#qName')).focus(); });
+
+/* ---------- guide, backup ---------- */
+$('#btnGuide').addEventListener('click',()=>$('#guide').classList.add('on'));
+$('#gClose').addEventListener('click',()=>$('#guide').classList.remove('on'));
+$('#guide').addEventListener('click',e=>{ if(e.target.id==='guide') $('#guide').classList.remove('on'); });
+$('#btnExport').addEventListener('click',()=>{
+  const a=document.createElement('a'); a.href=URL.createObjectURL(new Blob([JSON.stringify(S,null,2)],{type:'application/json'}));
+  a.download='encaixe-express-backup.json'; a.click(); toast('Backup salvo');
+});
+$('#btnImport').addEventListener('click',()=>$('#fileImport').click());
+$('#fileImport').addEventListener('change',async e=>{
+  try{ const s=JSON.parse(await e.target.files[0].text()); if(!Array.isArray(s.queue)) throw 0; S=s; save(); renderQueue(); toast('Backup restaurado'); }
+  catch(_){ toast('Arquivo inválido'); }
+});
+$('#btnReset').addEventListener('click',()=>{ if(confirm('Apagar a fila e os contadores deste aparelho?')){ S={queue:[],invites:0,filled:0,templates:{},margin:0}; save(); renderQueue(); $('#results').innerHTML=''; lastResults=null; toast('Tudo limpo'); } });
+
+/* ---------- ui helpers ---------- */
+let tt;
+function toast(m){ const t=$('#toast'); t.textContent=m; t.classList.add('on'); clearTimeout(tt); tt=setTimeout(()=>t.classList.remove('on'),2600); }
+function burst(el){
+  const r=el.getBoundingClientRect(), cols=['#e8a5b4','#5b1530','#c9915b','#f6d6dd','#7a2343'];
+  for(let i=0;i<22;i++){ const s=document.createElement('i'); s.className='spark';
+    const a=Math.random()*Math.PI*2, d=60+Math.random()*90;
+    s.style.cssText=`left:${r.left+r.width/2}px;top:${r.top+r.height/2}px;background:${cols[i%5]};--x:${Math.cos(a)*d}px;--y:${Math.sin(a)*d-40}px;--r:${Math.random()*540}deg`;
+    document.body.appendChild(s); setTimeout(()=>s.remove(),1000); }
+}
+function renderStats(){
+  const q=S.queue.filter(c=>c.status!=='done').length;
+  $('#stQueue').textContent=q; $('#nFila').textContent=q; $('#stInv').textContent=S.invites; $('#stFilled').textContent=S.filled;
+}
+
+/* init */
+$('#vDate').value = todayISO(); dayLabel();
+$$('#marginChips .chip').forEach(c=>c.classList.toggle('on', +c.dataset.m===(S.margin||0)));
+renderStats(); drawTimeline(); requestAnimationFrame(movePill);
+if (document.fonts) document.fonts.ready.then(movePill);
+window.EE = {loadExample, go, find, pick};
+})();
+</script>
+</body>
+</html>
