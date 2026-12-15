@@ -1,0 +1,223 @@
+'use strict';
+// Teste de ponta a ponta no celular (iPhone 13 emulado), em modo simulação.
+// Uso: npm run test:celular   (precisa do Playwright com Chromium instalado)
+process.removeAllListeners('warning');
+const { spawn } = require('node:child_process');
+const fs = require('node:fs');
+const os = require('node:os');
+const path = require('node:path');
+const assert = require('node:assert/strict');
+const { chromium, devices } = require('playwright');
+const H = require('./helpers');
+
+const PORT = 3200 + Math.floor(Math.random() * 500);
+const BASE = `http://127.0.0.1:${PORT}`;
+const SHOTS = path.join(__dirname, 'screens');
+const ROOT = path.resolve(__dirname, '..');
+const DIA = (() => { const d = new Date(Date.now() - 3 * 3600000); d.setUTCDate(d.getUTCDate() + 2); return d.toISOString().slice(0, 10); })();
+const resultados = [];
+
+function step(nome, ok, extra = '') { resultados.push({ nome, ok, extra }); console.log(`${ok ? '✔' : '✘'} ${nome}${extra ? ' — ' + extra : ''}`); }
+
+async function main() {
+  fs.mkdirSync(SHOTS, { recursive: true });
+  const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ee-')), 'e2e.db');
+  const srv = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'server/server.js'], {
+    cwd: ROOT, env: { ...process.env, SIMULACAO: '1', PORT: String(PORT), BASE_URL: BASE, DB_FILE: dbFile, KIWIFY_WEBHOOK_TOKEN: 'token-e2e' }, stdio: ['ignore', 'pipe', 'inherit'],
+  });
+  await new Promise((r) => srv.stdout.on('data', (d) => { if (String(d).includes('rodando')) r(); }));
+  const browser = await chromium.launch();
+  const erros = [];
+  const phone = async () => {
+    const ctx = await browser.newContext({ ...devices['iPhone 13'], locale: 'pt-BR' });
+    // Links do WhatsApp: em vez de sair para a internet, registra a URL aberta
+    await ctx.route(/https:\/\/(wa\.me|api\.whatsapp\.com)\/.*/, (route) => route.fulfill({ contentType: 'text/html', body: '<h1>WhatsApp</h1>' }));
+    const page = await ctx.newPage();
+    page.on('pageerror', (e) => erros.push(e.message));
+    page.on('console', (m) => { if (m.type() === 'error' && !/fonts\.(googleapis|gstatic)/.test(m.text()) && !/ERR_|Failed to load resource/.test(m.text())) erros.push(m.text()); });
+    return { ctx, page };
+  };
+  const shot = (page, nome) => page.screenshot({ path: path.join(SHOTS, nome + '.png'), fullPage: false });
+  const noOverflow = async (page, nome) => { const w = await page.evaluate(() => document.documentElement.scrollWidth); step(`sem rolagem lateral: ${nome}`, w <= 390, `largura ${w}px`); };
+
+  try {
+    // ---------- 1. Compra aprovada → ativação → cadastro → painel ----------
+    const dev = H.device(BASE);
+    const compra = await dev.post('/api/dev/simular-kiwify', { pacote: 'base', email: 'ana.compra@example.com', nome: 'Ana Souza' });
+    step('Kiwify (simulado): compra aprovada gera link de ativação', !!compra.body.link_ativacao);
+
+    const pro = await phone();
+    await pro.page.goto(compra.body.link_ativacao);
+    await pro.page.getByText('Pagamento aprovado').waitFor();
+    await shot(pro.page, '01-ativacao');
+    await pro.page.fill('#a-nome', 'Ana Souza');
+    await pro.page.fill('#a-tel', '(11) 98888-1111');
+    await pro.page.fill('#a-est', 'Unhas da Ana');
+    await pro.page.click('text=Criar meu estúdio');
+    await pro.page.waitForURL('**/app/painel**');
+    await pro.page.getByText('Link do seu estúdio').waitFor();
+    const link = await pro.page.textContent('#slink');
+    step('Ativação → cadastro → painel com link do estúdio', /\/studio\/unhas-da-ana$/.test(link), link);
+    const share = await pro.page.getAttribute('#shwa', 'href');
+    step('Botão "Compartilhar no WhatsApp" leva o link do estúdio', share.startsWith('https://wa.me/?text=') && decodeURIComponent(share).includes('/studio/unhas-da-ana'));
+    await pro.ctx.grantPermissions(['clipboard-read', 'clipboard-write'], { origin: BASE }).catch(() => {});
+    await pro.page.click('#cp');
+    await pro.page.getByText('Link copiado').waitFor();
+    step('Botão "Copiar link" funciona', true);
+    await shot(pro.page, '02-painel-inicio');
+    await noOverflow(pro.page, 'painel');
+
+    // Serviços
+    await pro.page.click('.tab[data-tab=servicos]');
+    for (const [n, d] of [['Manutenção', '60'], ['Alongamento', '90']]) {
+      await pro.page.fill('#s-nome', n); await pro.page.fill('#s-dur', d);
+      await pro.page.click('text=Adicionar serviço');
+      await pro.page.locator('.appt b', { hasText: n }).waitFor();
+    }
+    step('Serviços cadastrados com duração', true);
+    await shot(pro.page, '03-servicos');
+    // Pacote básico: Agenda bloqueada
+    await pro.page.click('.tab[data-tab=agenda]');
+    await pro.page.getByText('Este recurso não está no seu pacote').waitFor();
+    step('Pacote R$ 12,90: aba Agenda aparece bloqueada', true);
+    await shot(pro.page, '04-agenda-bloqueada');
+
+    // ---------- 2. Link do estúdio → cadastro da cliente ----------
+    async function clienteEntra(nome, tel, svc, inicio, fim, shotName) {
+      const c = await phone();
+      await c.page.goto(BASE + '/studio/unhas-da-ana');
+      await c.page.getByText('Estúdio de Ana Souza').waitFor();
+      if (shotName) await shot(c.page, shotName + '-a-estudio');
+      await c.page.click('#sou');
+      await c.page.fill('#c-nome', nome);
+      await c.page.fill('#pc-tel', tel);
+      await c.page.click('text=Continuar');
+      const code = (await c.page.textContent('.sim b')).trim();
+      if (shotName) await shot(c.page, shotName + '-b-codigo');
+      await c.page.fill('#pc-cod', code);
+      await c.page.click('button:has-text("Confirmar")');
+      await c.page.locator('#pedir').waitFor();
+      await c.page.click('#pedir');
+      await c.page.selectOption('#p-svc', { label: svc });
+      await c.page.click('.seg button[data-modo=data]');
+      await c.page.fill('[data-date]', DIA);
+      await c.page.selectOption('[data-ini]', inicio);
+      await c.page.selectOption('[data-fim]', fim);
+      if (shotName) await shot(c.page, shotName + '-c-pedido');
+      await c.page.click('text=Enviar pedido');
+      await c.page.locator('.st', { hasText: 'Na lista de espera' }).waitFor();
+      return c;
+    }
+    const bia = await clienteEntra('Bia', '(11) 94444-1111', 'Alongamento · 1h30', '16:00', '20:00');
+    const ju = await clienteEntra('Ju', '(11) 92222-3333', 'Manutenção · 1h', '15:00', '19:00', '05-cliente');
+    step('Cliente entra pelo link com nome + WhatsApp + código e pede encaixe no estúdio certo', true);
+    await shot(ju.page, '06-cliente-meus-pedidos');
+    await noOverflow(ju.page, 'área da cliente');
+
+    // ---------- 4. Profissional recebe o pedido, encontra a cliente e confirma ----------
+    await pro.page.click('.tab[data-tab=lista]');
+    await pro.page.locator('.item b', { hasText: 'Ju' }).waitFor();
+    const ordem = await pro.page.$$eval('.item .main > b', (els) => els.map((e) => e.textContent));
+    step('Lista de espera na ordem de entrada', JSON.stringify(ordem) === '["Bia","Ju"]', ordem.join(', '));
+    await shot(pro.page, '07-lista-de-espera');
+    await pro.page.click('.tab[data-tab=encaixe]');
+    await pro.page.fill('#v-data', DIA);
+    await pro.page.selectOption('#v-ini', '15:00');
+    await pro.page.selectOption('#v-fim', '16:30');
+    await pro.page.click('text=Ver quem cabe');
+    await pro.page.locator('.match').first().waitFor();
+    const nomes = await pro.page.$$eval('.match b', (els) => els.map((e) => e.textContent));
+    const sug = await pro.page.textContent('.match .tag');
+    step('Vaga 15h–16h30 sugere somente a Ju, às 15h', nomes.length === 1 && nomes[0] === 'Ju' && sug.includes('15h–16h'), `${nomes.join(',')} · ${sug.trim()}`);
+    await shot(pro.page, '08-encontrar-encaixe');
+    await pro.page.click('.match');
+    await pro.page.locator('#bwa').waitFor();
+    const waHref = await pro.page.getAttribute('#bwa', 'href');
+    const [popup] = await Promise.all([pro.ctx.waitForEvent('page'), pro.page.click('#bwa')]);
+    await popup.waitForLoadState();
+    const aberto = decodeURIComponent(popup.url());
+    step('Convite abre o WhatsApp da cliente com a mensagem preenchida', aberto.startsWith('https://wa.me/5511922223333?text=') && aberto.includes('às 15h') && aberto.includes('manutenção'), aberto.slice(0, 110) + '…');
+    await popup.close();
+    await shot(pro.page, '09-convite');
+    await new Promise((r) => setTimeout(r, 400));
+    await pro.page.click('#bconf');
+    await pro.page.getByText('Vaga confirmada!').waitFor();
+    step('Profissional confirma a vaga', true);
+    await shot(pro.page, '10-confirmada');
+
+    // Cliente vê a confirmação
+    await ju.page.reload();
+    await ju.page.locator('.st', { hasText: 'Encaixe confirmado' }).waitFor();
+    const linha = await ju.page.textContent('#mp');
+    step('Área da cliente mostra o encaixe confirmado', linha.includes('às 15h'));
+    await shot(ju.page, '11-cliente-confirmado');
+    const biaStatus = await bia.page.reload().then(() => bia.page.textContent('#mp'));
+    step('Bia continua na lista de espera', biaStatus.includes('Na lista de espera'));
+
+    // ---------- 3. Cliente volta e entra em um segundo estúdio ----------
+    const compra2 = await dev.post('/api/dev/simular-kiwify', { pacote: 'base', email: 'rita@example.com' });
+    const rita = H.device(BASE);
+    const tk = compra2.body.link_ativacao.split('/ativar/')[1];
+    await rita.post('/api/ativacao/' + tk, { nome: 'Rita Alves', whatsapp: '31955554444', estudio: 'Esmalteria Rita' });
+    await rita.post('/api/pro/servicos', { nome: 'Esmaltação', duracao: 40 });
+
+    const volta = await phone();
+    await volta.page.goto(BASE + '/app');
+    await shot(volta.page, '12-entrada');
+    await noOverflow(volta.page, 'tela de entrada');
+    await volta.page.click('text=Já tenho cadastro');
+    await volta.page.fill('#pc-tel', '11922223333');
+    await volta.page.click('text=Receber código');
+    await volta.page.fill('#pc-cod', (await volta.page.textContent('.sim b')).trim());
+    await volta.page.click('button:has-text("Confirmar")');
+    await volta.page.waitForURL('**/app/cliente');
+    await volta.page.locator('.choice b', { hasText: 'Unhas da Ana' }).waitFor();
+    await shot(volta.page, '13-cliente-meus-estudios');
+    await volta.page.click('.choice:has-text("Unhas da Ana")');
+    await volta.page.locator('.st', { hasText: 'Encaixe confirmado' }).waitFor();
+    step('Cliente volta em outro aparelho e encontra os pedidos', true);
+    await volta.page.goto(BASE + '/studio/esmalteria-rita');
+    await volta.page.click('#sou');
+    await volta.page.getByText('Continuar como Ju?').waitFor();
+    await volta.page.click('#entrar');
+    await volta.page.locator('h1', { hasText: 'Esmalteria Rita' }).waitFor();
+    await volta.page.locator('#pedir').waitFor();
+    step('Mesma conta entra em um segundo estúdio', true);
+    await shot(volta.page, '14-segundo-estudio');
+    await volta.page.goto(BASE + '/app/cliente');
+    await volta.page.locator('.choice b', { hasText: 'Esmalteria Rita' }).waitFor();
+    const estudios = await volta.page.$$eval('.choice b', (els) => els.map((e) => e.textContent));
+    step('Tela da cliente lista os dois estúdios', estudios.includes('Unhas da Ana') && estudios.includes('Esmalteria Rita'), estudios.join(', '));
+
+    // ---------- 5. Isolamento visto pelo navegador ----------
+    const r = await rita.get('/api/pro/lista');
+    step('Rita não vê a lista da Ana', r.body.pedidos.length === 0);
+
+    // ---------- Pacote completo no celular ----------
+    const compra3 = await dev.post('/api/dev/simular-kiwify', { pacote: 'completo', email: 'gabi@example.com' });
+    const g = await phone();
+    await g.page.goto(compra3.body.link_ativacao);
+    await g.page.fill('#a-nome', 'Gabi Rocha'); await g.page.fill('#a-tel', '48999990003'); await g.page.fill('#a-est', 'Gabi Studio');
+    await g.page.click('text=Criar meu estúdio');
+    await g.page.waitForURL('**/app/painel**');
+    await g.page.click('.tab[data-tab=agenda]');
+    await g.page.getByText('+ Novo atendimento').waitFor();
+    await shot(g.page, '15-agenda-liberada');
+    await g.page.click('.tab[data-tab=whatsapp]');
+    await g.page.getByText('Conectar número comercial').waitFor();
+    await shot(g.page, '16-whatsapp-automatico');
+    step('Pacote R$ 16,88: Agenda e WhatsApp Automático liberados no celular', true);
+
+    step('Sem erros de JavaScript nas páginas', erros.length === 0, erros.slice(0, 3).join(' | '));
+  } catch (e) {
+    step('Execução', false, e.message);
+  } finally {
+    await browser.close();
+    srv.kill();
+  }
+  const falhas = resultados.filter((x) => !x.ok).length;
+  console.log(`\n${resultados.length - falhas}/${resultados.length} verificações ok. Capturas em test/screens/`);
+  fs.writeFileSync(path.join(SHOTS, 'resultado.json'), JSON.stringify(resultados, null, 1));
+  process.exit(falhas ? 1 : 0);
+}
+main();
