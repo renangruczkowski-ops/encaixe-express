@@ -6,6 +6,20 @@ const now = () => Date.now();
 const randomToken = (bytes = 32) => crypto.randomBytes(bytes).toString('base64url');
 const sha256 = (s) => crypto.createHash('sha256').update(String(s)).digest('hex');
 
+// Senha: scrypt com sal aleatório. Formato salvo: "s1$<sal>$<hash>".
+function hashPassword(pw) {
+  const salt = crypto.randomBytes(16).toString('base64url');
+  const h = crypto.scryptSync(String(pw), salt, 32, { N: 16384, r: 8, p: 1 }).toString('base64url');
+  return `s1$${salt}$${h}`;
+}
+function verifyPassword(pw, stored) {
+  if (!stored || typeof stored !== 'string') return false;
+  const [v, salt, h] = stored.split('$');
+  if (v !== 's1' || !salt || !h) return false;
+  const got = crypto.scryptSync(String(pw), salt, 32, { N: 16384, r: 8, p: 1 }).toString('base64url');
+  return safeEqual(got, h);
+}
+
 function safeEqual(a, b) {
   const x = Buffer.from(String(a)), y = Buffer.from(String(b));
   return x.length === y.length && crypto.timingSafeEqual(x, y);
@@ -93,6 +107,6 @@ class HttpError extends Error {
 }
 
 module.exports = {
-  now, randomToken, sha256, safeEqual, normPhone, fmtPhone, slugify, toMin, hhmm, fmtHora,
+  now, randomToken, sha256, safeEqual, hashPassword, verifyPassword, normPhone, fmtPhone, slugify, toMin, hhmm, fmtHora,
   isDate, weekday, dateBR, localToEpoch, todayLocal, addDays, encrypt, decrypt, maskEmail, HttpError,
 };

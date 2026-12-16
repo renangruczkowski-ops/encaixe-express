@@ -9,7 +9,7 @@ const { makeProviders } = require('./lib/providers');
 const { makeKiwify, verifySignature, PACOTES } = require('./lib/kiwify');
 
 const { HttpError, now } = U;
-const SESSION_DAYS = 60;
+const SESSION_DAYS = 180;
 const COOKIE = 'ee_s';
 
 const MENSAGENS = [
@@ -242,35 +242,83 @@ function createApp({ db, fetch: fetchFn } = {}) {
   // =====================================================================
   // ROTAS PÚBLICAS
   // =====================================================================
+  r.get('/api/saude', () => { db.one('SELECT 1 AS ok'); return { ok: true }; });
   r.get('/api/config', () => ({ simulacao: config.SIMULACAO, suporte: config.SUPORTE_WHATSAPP, base_url: config.BASE_URL }));
 
-  // Envia o código de acesso para o WhatsApp informado.
-  // finalidade: login (precisa ter cadastro) | cadastro (cliente nova pelo link do estúdio) | vincular (ativação em conta existente)
-  r.post('/api/codigo', async (ctx) => {
+  const PW_MIN = { pro: 6, cli: 4 };
+  function passwordOrFail(v, min) {
+    const pw = String(v === undefined || v === null ? '' : v);
+    if (pw.length < min) throw new HttpError(400, `Crie uma senha com pelo menos ${min} caracteres.`);
+    if (pw.length > 100) throw new HttpError(400, 'Senha muito longa.');
+    return pw;
+  }
+
+  // "Já tenho cadastro": WhatsApp + senha. Abre a conta de profissional e/ou de cliente desse número.
+  r.post('/api/entrar', (ctx) => {
     const phone = phoneOrFail(ctx.body.whatsapp);
-    const fin = ctx.body.finalidade || 'login';
-    limit('otp-ip:' + ctx.ip, 20, 3600000);
-    limit('otp-tel:' + phone, 5, 3600000);
-    if (fin === 'login') {
-      const has = db.one('SELECT 1 FROM professionals WHERE phone = ?', phone) || db.one('SELECT 1 FROM clients WHERE phone = ?', phone);
-      if (!has) throw new HttpError(404, 'Não encontramos cadastro com esse WhatsApp. Se você é cliente, abra o link do estúdio. Se é profissional, ative a sua compra.');
+    limit('login-ip:' + ctx.ip, 60, 3600000);
+    limit('login-tel:' + phone, 10, 15 * 60000);
+    const senha = String(ctx.body.senha || '');
+    const pro = db.one('SELECT id, password_hash FROM professionals WHERE phone = ?', phone);
+    const cli = db.one('SELECT id, password_hash FROM clients WHERE phone = ?', phone);
+    if (!pro && !cli) throw new HttpError(404, 'Não encontramos cadastro com esse WhatsApp. Se você é cliente, abra o link do seu estúdio. Se é profissional, ative a sua compra.', { sem_cadastro: true });
+    const proOk = !!pro && U.verifyPassword(senha, pro.password_hash);
+    const cliOk = !!cli && U.verifyPassword(senha, cli.password_hash);
+    if (!proOk && !cliOk) {
+      if (!pro && cli && !cli.password_hash) throw new HttpError(401, 'Você ainda não criou uma senha. Abra o link do seu estúdio para criar.', { sem_senha: true });
+      throw new HttpError(401, 'WhatsApp ou senha não conferem.');
     }
-    const out = await providers.sendOtp(phone);
-    return { ok: true, whatsapp_fmt: U.fmtPhone(phone), ...(out.codigoSimulado ? { codigo_simulado: out.codigoSimulado } : {}) };
+    ctx.session = null; // nova sessão para este número
+    setSession(ctx, { professionalId: proOk ? pro.id : null, clientId: cliOk ? cli.id : null });
+    return { ok: true, profissional: proOk, cliente: cliOk };
   });
 
-  // "Já tenho cadastro": entra com WhatsApp + código. Abre a conta de profissional e/ou de cliente.
-  r.post('/api/entrar', async (ctx) => {
+  // Esqueci minha senha. Profissional: link no e-mail da compra. Cliente: código gerado pelo estúdio.
+  r.post('/api/senha/esqueci', async (ctx) => {
     const phone = phoneOrFail(ctx.body.whatsapp);
-    limit('login-ip:' + ctx.ip, 30, 3600000);
-    if (!(await providers.verifyOtp(phone, ctx.body.codigo))) throw new HttpError(400, 'Código incorreto ou expirado.');
+    limit('esqueci-ip:' + ctx.ip, 10, 3600000);
     const pro = db.one('SELECT id FROM professionals WHERE phone = ?', phone);
+    if (pro) {
+      const pur = db.one('SELECT email FROM purchases WHERE professional_id = ? AND email IS NOT NULL ORDER BY id DESC LIMIT 1', pro.id);
+      if (pur) {
+        limit('esqueci-tel:' + phone, 3, 3600000);
+        await providers.sendEmail(pur.email, 'Crie uma nova senha no Encaixe Express',
+          `Toque no link para entrar no seu painel e criar uma nova senha (vale por 30 minutos):\n\n${makeLoginLink(pro.id)}\n\nSe não foi você que pediu, é só ignorar este e-mail.`);
+        return { ok: true, tipo: 'email', email: U.maskEmail(pur.email) };
+      }
+    }
+    if (db.one('SELECT 1 FROM clients WHERE phone = ?', phone)) return { ok: true, tipo: 'estudio' };
+    if (pro) return { ok: true, tipo: 'suporte' };
+    throw new HttpError(404, 'Não encontramos cadastro com esse WhatsApp.');
+  });
+
+  // Cliente cria uma nova senha com o código que o estúdio gerou para ela.
+  r.post('/api/senha/codigo', (ctx) => {
+    const phone = phoneOrFail(ctx.body.whatsapp);
+    limit('cod-ip:' + ctx.ip, 30, 3600000);
+    const senha = passwordOrFail(ctx.body.senha, PW_MIN.cli);
+    const code = String(ctx.body.codigo || '').replace(/\D/g, '');
     const cli = db.one('SELECT id FROM clients WHERE phone = ?', phone);
-    if (!pro && !cli) throw new HttpError(404, 'Não encontramos cadastro com esse WhatsApp.');
-    if (cli) db.run('UPDATE clients SET verified_at = COALESCE(verified_at, ?) WHERE id = ?', now(), cli.id);
-    ctx.session = null; // nova sessão para este número
-    setSession(ctx, { professionalId: pro ? pro.id : null, clientId: cli ? cli.id : null });
-    return { ok: true, profissional: !!pro, cliente: !!cli };
+    const row = db.one("SELECT * FROM otp_codes WHERE phone = ? AND provider = 'estudio' AND used_at IS NULL AND expires_at > ? ORDER BY id DESC LIMIT 1", phone, now());
+    if (!cli || !row || row.attempts >= 5) throw new HttpError(400, 'Código incorreto ou expirado. Peça um novo ao estúdio.');
+    db.run('UPDATE otp_codes SET attempts = attempts + 1 WHERE id = ?', row.id);
+    if (!U.safeEqual(row.code_hash, U.sha256(phone + ':' + code))) throw new HttpError(400, 'Código incorreto. Confira e tente de novo.');
+    db.run('UPDATE otp_codes SET used_at = ? WHERE id = ?', now(), row.id);
+    db.run('UPDATE clients SET password_hash = ?, verified_at = COALESCE(verified_at, ?) WHERE id = ?', U.hashPassword(senha), now(), cli.id);
+    ctx.session = null;
+    setSession(ctx, { clientId: cli.id });
+    return { ok: true };
+  });
+
+  // Troca de senha de quem já está dentro (profissional e/ou cliente desta sessão).
+  r.post('/api/conta/senha', (ctx) => {
+    const s = ctx.session;
+    if (!s || (!s.professional_id && !s.client_id)) throw new HttpError(401, 'Entre na sua conta para trocar a senha.');
+    const senha = passwordOrFail(ctx.body.senha, s.professional_id ? PW_MIN.pro : PW_MIN.cli);
+    const h = U.hashPassword(senha);
+    if (s.professional_id) db.run('UPDATE professionals SET password_hash = ? WHERE id = ?', h, s.professional_id);
+    if (s.client_id) db.run('UPDATE clients SET password_hash = ? WHERE id = ?', h, s.client_id);
+    return { ok: true };
   });
 
   r.post('/api/sair', (ctx) => {
@@ -327,28 +375,30 @@ function createApp({ db, fetch: fetchFn } = {}) {
     // 3) Senão: cria perfil + estúdio.
     let existingProId = null;
     if (b.usar_conta_atual && ctx.session && ctx.session.professional_id) existingProId = ctx.session.professional_id;
-    let phone = null, nome = null, estudio = null;
+    let phone = null, nome = null, estudio = null, senhaNova = null;
     if (!existingProId) {
       nome = nameOrFail(b.nome, 'o seu nome completo');
       phone = phoneOrFail(b.whatsapp);
-      const known = db.one('SELECT id FROM professionals WHERE phone = ?', phone);
+      const known = db.one('SELECT id, password_hash FROM professionals WHERE phone = ?', phone);
       if (known) {
-        if (!b.codigo) throw new HttpError(409, 'Este WhatsApp já tem um estúdio. Confirme com o código que enviamos para vincular a compra ao seu perfil.', { precisa_codigo: true });
-        if (!(await providers.verifyOtp(phone, b.codigo))) throw new HttpError(400, 'Código incorreto ou expirado.');
+        if (!b.senha_atual) throw new HttpError(409, 'Este WhatsApp já tem um estúdio. Digite a senha dele para juntar esta compra ao seu perfil.', { precisa_senha: true });
+        limit('ativ-tel:' + phone, 10, 15 * 60000);
+        if (!U.verifyPassword(b.senha_atual, known.password_hash)) throw new HttpError(401, 'Senha incorreta.', { precisa_senha: true });
         existingProId = known.id;
       } else {
         estudio = nameOrFail(b.estudio, 'o nome do estúdio');
+        senhaNova = passwordOrFail(b.senha, PW_MIN.pro);
       }
     }
     const result = db.tx(() => {
       const p = db.one('SELECT * FROM purchases WHERE activation_hash = ?', tokenHash);
       if (!p) throw new HttpError(404, 'Link de ativação inválido.');
       if (p.status !== 'aprovada') throw new HttpError(403, 'Esta compra não está aprovada.');
-      if (p.activated_at) throw new HttpError(409, 'Este link já foi usado. Entre com o seu WhatsApp.', { usado: true });
+      if (p.activated_at) throw new HttpError(409, 'Este link já foi usado. Entre com o seu WhatsApp e senha.', { usado: true });
       if (p.activation_expires < now()) throw new HttpError(410, 'Este link expirou. Peça um novo em “Ativar minha compra”.');
       let proId = existingProId;
       if (!proId) {
-        const ins = db.run('INSERT INTO professionals (name, phone, created_at) VALUES (?,?,?)', nome, phone, now());
+        const ins = db.run('INSERT INTO professionals (name, phone, password_hash, created_at) VALUES (?,?,?,?)', nome, phone, U.hashPassword(senhaNova), now());
         proId = Number(ins.lastInsertRowid);
         db.run('INSERT INTO studios (professional_id, name, slug, created_at) VALUES (?,?,?,?)', proId, estudio, uniqueSlug(estudio), now());
       }
@@ -371,7 +421,9 @@ function createApp({ db, fetch: fetchFn } = {}) {
     if (!verifySignature(ctx.raw, ctx.query.get('signature'), config.KIWIFY_WEBHOOK_TOKEN)) throw new HttpError(401, 'assinatura inválida');
     let payload;
     try { payload = JSON.parse(ctx.raw.toString('utf8')); } catch { throw new HttpError(400, 'JSON inválido'); }
-    return kiwify.handleEvent(payload, ctx.raw.toString('utf8'));
+    const out = await kiwify.handleEvent(payload, ctx.raw.toString('utf8'));
+    if (!config.SIMULACAO) console.log(`Kiwify: pedido ${String(payload.order_id || '?').slice(0, 40)} → ${out.duplicado ? 'evento repetido' : out.acao || 'ok'}${out.pacote ? ' (' + out.pacote + ')' : ''}`);
+    return out;
   });
 
   // ---------- estúdio público e entrada da cliente ----------
@@ -386,26 +438,33 @@ function createApp({ db, fetch: fetchFn } = {}) {
     };
   });
 
-  // Cadastro/entrada da cliente pelo link do estúdio: nome + WhatsApp + código.
-  r.post('/api/estudios/:slug/cliente', async (ctx) => {
+  // Cadastro/entrada da cliente pelo link do estúdio: nome + WhatsApp + senha.
+  // Se o WhatsApp já tem cadastro, basta a senha (o nome é ignorado).
+  r.post('/api/estudios/:slug/cliente', (ctx) => {
     const st = studioBySlug(ctx.params.slug);
-    const nome = nameOrFail(ctx.body.nome);
     const phone = phoneOrFail(ctx.body.whatsapp);
-    limit('cli-ip:' + ctx.ip, 30, 3600000);
-    if (!(await providers.verifyOtp(phone, ctx.body.codigo))) throw new HttpError(400, 'Código incorreto ou expirado.');
+    limit('cli-ip:' + ctx.ip, 40, 3600000);
+    const existing = db.one('SELECT * FROM clients WHERE phone = ?', phone);
+    if (existing && existing.password_hash) {
+      limit('cli-tel:' + phone, 10, 15 * 60000);
+      if (!ctx.body.senha) throw new HttpError(409, 'Este WhatsApp já tem cadastro. Digite a sua senha.', { ja_cadastrada: true, nome: firstName(existing.name) });
+      if (!U.verifyPassword(ctx.body.senha, existing.password_hash)) throw new HttpError(401, 'Senha incorreta.', { ja_cadastrada: true, nome: firstName(existing.name) });
+    }
+    const nome = existing ? existing.name : nameOrFail(ctx.body.nome);
+    const novaSenha = existing && existing.password_hash ? null : passwordOrFail(ctx.body.senha, PW_MIN.cli);
     const clientId = db.tx(() => {
-      let c = db.one('SELECT * FROM clients WHERE phone = ?', phone);
-      if (!c) {
-        const ins = db.run('INSERT INTO clients (name, phone, verified_at, created_at) VALUES (?,?,?,?)', nome, phone, now(), now());
-        c = { id: Number(ins.lastInsertRowid) };
+      let id;
+      if (!existing) {
+        id = Number(db.run('INSERT INTO clients (name, phone, password_hash, verified_at, created_at) VALUES (?,?,?,?,?)', nome, phone, U.hashPassword(novaSenha), now(), now()).lastInsertRowid);
       } else {
-        db.run('UPDATE clients SET verified_at = COALESCE(verified_at, ?) WHERE id = ?', now(), c.id);
+        id = existing.id;
+        if (novaSenha) db.run('UPDATE clients SET password_hash = ?, verified_at = COALESCE(verified_at, ?) WHERE id = ?', U.hashPassword(novaSenha), now(), id);
       }
-      db.run('INSERT OR IGNORE INTO memberships (client_id, studio_id, created_at) VALUES (?,?,?)', c.id, st.id, now());
-      return c.id;
+      db.run('INSERT OR IGNORE INTO memberships (client_id, studio_id, created_at) VALUES (?,?,?)', id, st.id, now());
+      return id;
     });
     setSession(ctx, { clientId });
-    return { ok: true, slug: st.slug };
+    return { ok: true, slug: st.slug, nome: firstName(nome) };
   });
 
   // Cliente já identificada entrando em mais um estúdio.
@@ -530,6 +589,22 @@ function createApp({ db, fetch: fetchFn } = {}) {
   });
 
   // ---------- lista de espera ----------
+  // Cliente esqueceu a senha: o estúdio gera um código (vale 24 h) e manda pelo próprio WhatsApp.
+  r.post('/api/pro/clientes/:id/codigo', (ctx) => {
+    const { studio } = requirePro(ctx);
+    limit('gerar-cod:' + studio.id, 30, 3600000);
+    const c = db.one(`SELECT c.* FROM clients c WHERE c.id = ? AND (
+        EXISTS (SELECT 1 FROM memberships m WHERE m.client_id = c.id AND m.studio_id = ?)
+        OR EXISTS (SELECT 1 FROM requests r WHERE r.client_id = c.id AND r.studio_id = ?))`, Number(ctx.params.id), studio.id, studio.id);
+    if (!c) throw new HttpError(404, 'Cliente não encontrada.');
+    const code = String(require('node:crypto').randomInt(0, 1000000)).padStart(6, '0');
+    db.run("UPDATE otp_codes SET used_at = ? WHERE phone = ? AND provider = 'estudio' AND used_at IS NULL", now(), c.phone);
+    db.run("INSERT INTO otp_codes (phone, code_hash, provider, expires_at, created_at) VALUES (?,?,'estudio',?,?)", c.phone, U.sha256(c.phone + ':' + code), now() + 86400000, now());
+    const texto = `Oi, ${firstName(c.name)}! Seu código para criar uma nova senha no ${studio.name} é ${code}. ` +
+      `Abra ${config.BASE_URL}/app/entrar, toque em "Esqueci minha senha" e use este código. Ele vale por 24 horas.`;
+    return { ok: true, codigo: code, mensagem: texto, whatsapp_link: `https://wa.me/${c.phone}?text=${encodeURIComponent(texto)}` };
+  });
+
   r.get('/api/pro/lista', (ctx) => {
     const { studio } = requirePro(ctx);
     return { pedidos: db.all(`${REQ_SELECT} WHERE r.studio_id = ? AND r.status IN ('pendente','convidada') ORDER BY r.created_at, r.id`, studio.id).map(proRequest) };
@@ -846,12 +921,12 @@ function createApp({ db, fetch: fetchFn } = {}) {
       const ml = /^\/entrar\/link\/([^/]+)$/.exec(p);
       if (ml) {
         const row = db.one('SELECT * FROM login_links WHERE token_hash = ? AND used_at IS NULL AND expires_at > ?', U.sha256(ml[1]), now());
-        if (!row) { res.writeHead(302, { Location: '/app/profissional?link=expirado' }); return res.end(); }
+        if (!row) { res.writeHead(302, { Location: '/app/entrar?link=expirado' }); return res.end(); }
         db.run('UPDATE login_links SET used_at = ? WHERE token_hash = ?', now(), row.token_hash);
         ctx.session = getSession(req);
         if (ctx.session && ctx.session.professional_id !== row.professional_id) ctx.session = null;
         setSession(ctx, { professionalId: row.professional_id });
-        res.writeHead(302, { Location: '/app/painel', ...(ctx.setCookie ? { 'Set-Cookie': ctx.setCookie } : {}) });
+        res.writeHead(302, { Location: '/app/painel/conta?nova_senha=1', ...(ctx.setCookie ? { 'Set-Cookie': ctx.setCookie } : {}) });
         return res.end();
       }
       if (SPA.test(p)) {

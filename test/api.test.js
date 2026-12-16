@@ -71,7 +71,7 @@ describe('1. Compra aprovada → ativação → cadastro → painel com link', (
     // o e-mail da compra é diferente do WhatsApp do cadastro
     assert.equal(srv.db.one("SELECT phone FROM professionals WHERE name = 'Ana Souza'").phone, '5511988881111');
     // reutilizar o link não cria outro cadastro
-    const again = await H.device(srv.base).post('/api/ativacao/' + token, { nome: 'Outra', whatsapp: '11977776666', estudio: 'Outro' });
+    const again = await H.device(srv.base).post('/api/ativacao/' + token, { nome: 'Outra', whatsapp: '11977776666', estudio: 'Outro', senha: 'senha123' });
     assert.equal(again.status, 409);
     assert.equal(srv.db.one('SELECT COUNT(*) n FROM professionals').n, 1);
   });
@@ -81,13 +81,12 @@ describe('1. Compra aprovada → ativação → cadastro → painel com link', (
     assert.equal(ativacao.estudio.slug, 'unhas-da-ana-2');
   });
 
-  test('profissional volta pelo login com WhatsApp + código', async () => {
+  test('profissional volta pelo login com WhatsApp + senha', async () => {
     const d = H.device(srv.base);
-    const c = await d.post('/api/codigo', { whatsapp: '11988881111', finalidade: 'login' });
-    assert.equal(c.status, 200);
-    const e = await d.post('/api/entrar', { whatsapp: '11988881111', codigo: '000000' });
-    assert.equal(e.status, 400);
-    const ok = await d.post('/api/entrar', { whatsapp: '11988881111', codigo: c.body.codigo_simulado });
+    const e = await d.post('/api/entrar', { whatsapp: '11988881111', senha: 'errada1' });
+    assert.equal(e.status, 401);
+    assert.equal((await d.get('/api/pro/painel')).status, 401);
+    const ok = await d.post('/api/entrar', { whatsapp: '(11) 98888-1111', senha: 'senha123' });
     assert.equal(ok.body.profissional, true);
     assert.equal((await d.get('/api/pro/painel')).status, 200);
   });
@@ -131,10 +130,17 @@ describe('2–4. Cliente pelo link, pedidos, encaixe e confirmação', () => {
     const area = await bia.get('/api/cliente/estudios/' + slugAna);
     assert.equal(area.body.estudio.nome, 'Studio Carla');
     assert.equal(area.body.servicos.length, 2);
-    // código errado não entra
+    assert.equal(srv.db.one("SELECT password_hash h FROM clients WHERE phone = '5511944441111'").h.startsWith('s1$'), true); // senha nunca em texto
+    // alguém com o WhatsApp dela e senha errada não entra
     const x = H.device(srv.base);
-    await x.post('/api/codigo', { whatsapp: '11933330000', finalidade: 'cadastro' });
-    assert.equal((await x.post(`/api/estudios/${slugAna}/cliente`, { nome: 'X', whatsapp: '11933330000', codigo: '123' })).status, 400);
+    const sem = await x.post(`/api/estudios/${slugAna}/cliente`, { nome: 'Outra', whatsapp: '11944441111' });
+    assert.equal(sem.status, 409);
+    assert.equal(sem.body.ja_cadastrada, true);
+    const errada = await x.post(`/api/estudios/${slugAna}/cliente`, { nome: 'Outra', whatsapp: '11944441111', senha: '9999' });
+    assert.equal(errada.status, 401);
+    assert.equal((await x.get('/api/cliente/estudios/' + slugAna)).status, 401);
+    // senha curta demais
+    assert.equal((await x.post(`/api/estudios/${slugAna}/cliente`, { nome: 'Nova', whatsapp: '11933330000', senha: '12' })).status, 400);
   });
 
   test('Bia e Ju pedem encaixe (Bia entra antes na fila)', async () => {
@@ -151,8 +157,7 @@ describe('2–4. Cliente pelo link, pedidos, encaixe e confirmação', () => {
 
   test('cliente volta em outro aparelho, encontra os pedidos e entra num segundo estúdio', async () => {
     const novo = H.device(srv.base);
-    const c = await novo.post('/api/codigo', { whatsapp: '11944441111', finalidade: 'login' });
-    const e = await novo.post('/api/entrar', { whatsapp: '11944441111', codigo: c.body.codigo_simulado });
+    const e = await novo.post('/api/entrar', { whatsapp: '11944441111', senha: '1234' });
     assert.equal(e.body.cliente, true);
     const eu = await novo.get('/api/eu');
     assert.deepEqual(eu.body.cliente.estudios.map((s) => s.slug), [slugAna]);
@@ -207,8 +212,7 @@ describe('2–4. Cliente pelo link, pedidos, encaixe e confirmação', () => {
     }
     const slot = (await ana.post('/api/pro/vagas', { data: DIA, inicio: '09:00', fim: '10:00' })).body.vaga.id;
     const ana2 = H.device(srv.base); // a mesma profissional em outro aparelho
-    const c = await ana2.post('/api/codigo', { whatsapp: '11966665555', finalidade: 'login' });
-    await ana2.post('/api/entrar', { whatsapp: '11966665555', codigo: c.body.codigo_simulado });
+    await ana2.post('/api/entrar', { whatsapp: '11966665555', senha: 'senha123' });
     const [r1, r2] = await Promise.all([
       ana.post(`/api/pro/pedidos/${ids[0]}/confirmar`, { vaga_id: slot }),
       ana2.post(`/api/pro/pedidos/${ids[1]}/confirmar`, { vaga_id: slot }),
@@ -344,16 +348,16 @@ describe('6. O que cada pacote libera (validado no servidor)', () => {
     assert.equal(srv.db.one("SELECT COUNT(*) n FROM professionals WHERE phone = '5548999990004'").n, 1);
   });
 
-  test('adicional comprado com outro e-mail: ativação com o WhatsApp já cadastrado pede código e vincula ao perfil existente', async () => {
+  test('adicional comprado com outro e-mail: ativação com o WhatsApp já cadastrado pede a senha e vincula ao perfil existente', async () => {
     const { pro } = await H.buyAndActivate(srv, { order: 'ORD-UP3', pacote: 'base', email: 'eli1@example.com', nome: 'Eli', whatsapp: '48999990005', estudio: 'Eli Nails' });
     await H.kiwifyEvent(srv.base, H.purchasePayload('ORD-UP4', 'whatsapp', 'eli.outro@example.com'));
     const token = H.lastActivationToken(srv.db, 'eli.outro@example.com');
     const d = H.device(srv.base);
     const r1 = await d.post('/api/ativacao/' + token, { nome: 'Eli', whatsapp: '48999990005', estudio: 'Novo' });
     assert.equal(r1.status, 409);
-    assert.equal(r1.body.precisa_codigo, true);
-    const c = await d.post('/api/codigo', { whatsapp: '48999990005', finalidade: 'vincular' });
-    const r2 = await d.post('/api/ativacao/' + token, { nome: 'Eli', whatsapp: '48999990005', codigo: c.body.codigo_simulado });
+    assert.equal(r1.body.precisa_senha, true);
+    assert.equal((await d.post('/api/ativacao/' + token, { nome: 'Eli', whatsapp: '48999990005', senha_atual: 'errada1' })).status, 401);
+    const r2 = await d.post('/api/ativacao/' + token, { nome: 'Eli', whatsapp: '48999990005', senha_atual: 'senha123' });
     assert.equal(r2.status, 200);
     assert.equal(r2.body.novo, false);
     assert.deepEqual((await pro.get('/api/pro/painel')).body.recursos.sort(), ['base', 'whatsapp']);
@@ -400,22 +404,72 @@ describe('6. O que cada pacote libera (validado no servidor)', () => {
     await H.kiwifyEvent(srv.base, H.purchasePayload('ORD-RA', 'base', 'ra@example.com'));
     const token = H.lastActivationToken(srv.db, 'ra@example.com');
     await H.kiwifyEvent(srv.base, H.purchasePayload('ORD-RA', 'base', 'ra@example.com', 'refunded', 'order_refunded'));
-    const r = await H.device(srv.base).post('/api/ativacao/' + token, { nome: 'Rã', whatsapp: '48999990008', estudio: 'Rã' });
+    const r = await H.device(srv.base).post('/api/ativacao/' + token, { nome: 'Rã', whatsapp: '48999990008', estudio: 'Rã', senha: 'senha123' });
     assert.equal(r.status, 403);
   });
 });
 
-describe('Segurança do código de acesso', () => {
-  test('no máximo 5 tentativas por código', async () => {
+describe('Senha: entrar, esqueci e limites', () => {
+  test('muitas tentativas erradas bloqueiam o número por um tempo', async () => {
     const d = H.device(srv.base);
-    await H.clientJoin(srv, d, 'unhas-da-ana', 'Teca', '11955550000');
-    const c = await d.post('/api/codigo', { whatsapp: '11955550000', finalidade: 'login' });
-    for (let k = 0; k < 5; k++) await d.post('/api/entrar', { whatsapp: '11955550000', codigo: '111111' });
-    const r = await d.post('/api/entrar', { whatsapp: '11955550000', codigo: c.body.codigo_simulado });
-    assert.equal(r.status, 400);
+    await H.clientJoin(srv, d, 'unhas-da-ana', 'Teca', '11955550000', 'certa1');
+    for (let k = 0; k < 10; k++) await d.post('/api/entrar', { whatsapp: '11955550000', senha: 'errada' });
+    const r = await d.post('/api/entrar', { whatsapp: '11955550000', senha: 'certa1' });
+    assert.equal(r.status, 429);
   });
   test('login com número sem cadastro informa que não existe', async () => {
-    assert.equal((await H.device(srv.base).post('/api/codigo', { whatsapp: '11912345678', finalidade: 'login' })).status, 404);
+    const r = await H.device(srv.base).post('/api/entrar', { whatsapp: '11912345678', senha: 'x' });
+    assert.equal(r.status, 404);
+    assert.equal(r.body.sem_cadastro, true);
+  });
+  test('profissional esqueceu a senha: link no e-mail da compra, entra e cria outra', async () => {
+    await H.buyAndActivate(srv, { order: 'ORD-ESQ', email: 'esq@example.com', nome: 'Gabi Rocha', whatsapp: '41988887777', estudio: 'Gabi Nails' });
+    const d = H.device(srv.base);
+    const r = await d.post('/api/senha/esqueci', { whatsapp: '41988887777' });
+    assert.equal(r.body.tipo, 'email');
+    assert.equal(r.body.email.includes('esq@example.com'), false); // e-mail mascarado
+    const body = srv.db.one("SELECT body FROM outbox WHERE recipient = 'esq@example.com' ORDER BY id DESC LIMIT 1").body;
+    const link = body.match(/\/entrar\/link\/[A-Za-z0-9_-]+/)[0];
+    const go = await d.raw('GET', link);
+    assert.equal(go.status, 302);
+    assert.equal(go.headers.get('location'), '/app/painel/conta?nova_senha=1');
+    assert.equal((await d.raw('GET', link)).headers.get('location'), '/app/entrar?link=expirado'); // link de uso único
+    assert.equal((await d.post('/api/conta/senha', { senha: 'nova456' })).status, 200);
+    const e = H.device(srv.base);
+    assert.equal((await e.post('/api/entrar', { whatsapp: '41988887777', senha: 'senha123' })).status, 401);
+    assert.equal((await e.post('/api/entrar', { whatsapp: '41988887777', senha: 'nova456' })).body.profissional, true);
+  });
+  test('cliente esqueceu a senha: o estúdio gera um código e ela cria outra', async () => {
+    const { pro } = await H.buyAndActivate(srv, { order: 'ORD-CODC', email: 'codc@example.com', nome: 'Lia Melo', whatsapp: '51977776666', estudio: 'Lia Esmalteria' });
+    const slug = (await pro.get('/api/pro/painel')).body.estudio.slug;
+    await H.clientJoin(srv, H.device(srv.base), slug, 'Duda', '51911112222', 'antiga');
+    const outra = await H.buyAndActivate(srv, { order: 'ORD-CODX', email: 'codx@example.com', nome: 'Zoe', whatsapp: '51900001111', estudio: 'Zoe Nails' });
+    const cid = srv.db.one("SELECT id FROM clients WHERE phone = '5551911112222'").id;
+    assert.equal((await outra.pro.post(`/api/pro/clientes/${cid}/codigo`)).status, 404); // outro estúdio não gera
+    const g = await pro.post(`/api/pro/clientes/${cid}/codigo`);
+    assert.match(g.body.codigo, /^\d{6}$/);
+    assert.ok(g.body.whatsapp_link.startsWith('https://wa.me/5551911112222?text='));
+    const d = H.device(srv.base);
+    assert.equal((await d.post('/api/senha/esqueci', { whatsapp: '51911112222' })).body.tipo, 'estudio');
+    assert.equal((await d.post('/api/senha/codigo', { whatsapp: '51911112222', codigo: '000000', senha: 'nova1' })).status, 400);
+    const ok = await d.post('/api/senha/codigo', { whatsapp: '51911112222', codigo: g.body.codigo, senha: 'nova1' });
+    assert.equal(ok.status, 200);
+    assert.equal((await d.get('/api/cliente/estudios/' + slug)).status, 200);
+    assert.equal((await d.post('/api/senha/codigo', { whatsapp: '51911112222', codigo: g.body.codigo, senha: 'outra2' })).status, 400); // uso único
+    assert.equal((await H.device(srv.base).post('/api/entrar', { whatsapp: '51911112222', senha: 'nova1' })).body.cliente, true);
+  });
+  test('cliente colocada na fila pela profissional cria a senha ao abrir o link', async () => {
+    const { pro } = await H.buyAndActivate(srv, { order: 'ORD-MAN', email: 'man@example.com', nome: 'Nina Reis', whatsapp: '61988880000', estudio: 'Nina Studio' });
+    const slug = (await pro.get('/api/pro/painel')).body.estudio.slug;
+    const svc = await addService(pro, 'Manutenção', 60);
+    const add = await pro.post('/api/pro/lista', { nome: 'Lu', whatsapp: '61922220000', servico_id: svc, disponibilidade: [{ dias: [1, 2], inicio: '09:00', fim: '12:00' }] });
+    assert.equal(add.status, 200);
+    const d = H.device(srv.base);
+    const e = await d.post('/api/entrar', { whatsapp: '61922220000', senha: 'qualquer' });
+    assert.equal(e.body.sem_senha, true);
+    const j = await H.clientJoin(srv, d, slug, 'Lu', '61922220000', 'luzinha');
+    assert.equal(j.status, 200);
+    assert.equal((await d.get('/api/cliente/estudios/' + slug)).body.pedidos.length, 1);
   });
 });
 
@@ -423,39 +477,23 @@ describe('Provedores reais (chamadas simuladas com fetch falso)', () => {
   const config = require('../server/lib/config');
   const { makeProviders } = require('../server/lib/providers');
   const { open } = require('../server/lib/db');
-  test('WhatsApp Cloud: código de acesso por modelo de autenticação', async () => {
+  test('Resend e WhatsApp Cloud: formato das chamadas', async () => {
     const db = open(':memory:');
     const calls = [];
-    const fake = async (url, opt) => { calls.push({ url, body: JSON.parse(opt.body), auth: opt.headers.Authorization }); return { ok: true, status: 200, json: async () => ({ messages: [{ id: 'x' }] }) }; };
-    const old = { p: config.OTP_PROVIDER, id: config.WA_PLATAFORMA_PHONE_NUMBER_ID, t: config.WA_PLATAFORMA_TOKEN };
-    Object.assign(config, { OTP_PROVIDER: 'whatsapp_cloud', WA_PLATAFORMA_PHONE_NUMBER_ID: '555', WA_PLATAFORMA_TOKEN: 'tok' });
-    try {
-      const pv = makeProviders(db, { fetch: fake });
-      const out = await pv.sendOtp('5511999998888');
-      assert.equal(out.codigoSimulado, undefined); // código não volta para a tela
-      assert.match(calls[0].url, /graph\.facebook\.com\/v\d+\.\d+\/555\/messages$/);
-      assert.equal(calls[0].auth, 'Bearer tok');
-      assert.equal(calls[0].body.template.name, 'codigo_acesso');
-      const code = calls[0].body.template.components[0].parameters[0].text;
-      assert.equal(await pv.verifyOtp('5511999998888', '000000') && code !== '000000', false);
-      assert.equal(await pv.verifyOtp('5511999998888', code), true);
-    } finally { Object.assign(config, { OTP_PROVIDER: old.p, WA_PLATAFORMA_PHONE_NUMBER_ID: old.id, WA_PLATAFORMA_TOKEN: old.t }); db.close(); }
-  });
-  test('Twilio Verify e Resend: formato das chamadas', async () => {
-    const db = open(':memory:');
-    const calls = [];
-    const fake = async (url, opt) => { calls.push({ url, body: String(opt.body) }); return { ok: true, status: 200, json: async () => ({ status: 'approved' }) }; };
+    const fake = async (url, opt) => { calls.push({ url, body: JSON.parse(opt.body), auth: opt.headers.Authorization }); return { ok: true, status: 200, json: async () => ({ id: 'x' }) }; };
     const old = { ...config };
-    Object.assign(config, { OTP_PROVIDER: 'twilio_verify', TWILIO_ACCOUNT_SID: 'AC1', TWILIO_AUTH_TOKEN: 't', TWILIO_VERIFY_SERVICE_SID: 'VA1', EMAIL_PROVIDER: 'resend', RESEND_API_KEY: 're_x' });
+    Object.assign(config, { EMAIL_PROVIDER: 'resend', RESEND_API_KEY: 're_x', WHATSAPP_AUTO_PROVIDER: 'whatsapp_cloud' });
     try {
       const pv = makeProviders(db, { fetch: fake });
-      await pv.sendOtp('5511999998888');
-      assert.equal(await pv.verifyOtp('5511999998888', '123456'), true);
       await pv.sendEmail('a@example.com', 'Assunto', 'Texto');
-      assert.match(calls[0].url, /verify\.twilio\.com\/v2\/Services\/VA1\/Verifications$/);
-      assert.match(calls[0].body, /To=%2B5511999998888/);
-      assert.match(calls[1].url, /VerificationCheck$/);
-      assert.equal(calls[2].url, 'https://api.resend.com/emails');
+      assert.equal(calls[0].url, 'https://api.resend.com/emails');
+      assert.equal(calls[0].auth, 'Bearer re_x');
+      assert.deepEqual(calls[0].body.to, ['a@example.com']);
+      await pv.sendStudioTemplate({ phone_number_id: '555', token_enc: 'enc' }, () => 'tok', '5511999998888', 'encaixe_confirmacao', ['Ju', '17/12', '15h', 'manutenção', 'Studio'], 'prévia');
+      assert.match(calls[1].url, /graph\.facebook\.com\/v\d+\.\d+\/555\/messages$/);
+      assert.equal(calls[1].auth, 'Bearer tok');
+      assert.equal(calls[1].body.template.name, 'encaixe_confirmacao');
+      assert.equal(calls[1].body.template.components[0].parameters.length, 5);
     } finally { Object.assign(config, old); db.close(); }
   });
 });

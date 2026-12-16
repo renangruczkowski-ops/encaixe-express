@@ -17,8 +17,7 @@ npm run simulacao
 
 Abra http://localhost:3000/dev. Escolha um pacote, toque em “Enviar evento simulado” e abra o link de ativação. No modo simulação:
 
-- o código de acesso aparece na própria tela, numa caixa amarela;
-- e-mails, códigos e mensagens automáticas ficam na “Caixa de saída” em `/dev`;
+- e-mails (ativação e “esqueci minha senha”) e mensagens automáticas ficam na “Caixa de saída” em `/dev`;
 - nada é enviado para fora.
 
 | Endereço | O que é |
@@ -44,9 +43,12 @@ npm run test:celular
 
 ## Colocar em produção
 
-1. Hospede em um serviço que rode Node.js e tenha **disco persistente** para o SQLite, por exemplo Render, Railway, Fly.io ou uma VPS. O GitHub Pages não roda servidor.
-2. Copie `.env.example` para `.env` (ou cadastre as variáveis no painel da hospedagem) e preencha os campos. O servidor recusa iniciar em produção se faltar algum campo obrigatório e diz qual falta.
-3. Comando de início: `npm start`.
+O passo a passo completo, para quem nunca hospedou um sistema, está em **[COMO_HOSPEDAR.md](COMO_HOSPEDAR.md)**. Resumo:
+
+1. Hospede num serviço que rode Node.js 22.5+ (ou Docker) e tenha **disco persistente** para o banco: uma VPS (`deploy/instalar-vps.sh` instala tudo), Render, Railway ou Fly.io (`Dockerfile`). Hospedagem só de sites (PHP/HTML) e o GitHub Pages não rodam o sistema.
+2. Preencha o `.env` (modelo em `.env.example`). Em produção são 5 itens: `BASE_URL`, `APP_SECRET`, `KIWIFY_WEBHOOK_TOKEN`, `RESEND_API_KEY` e `EMAIL_REMETENTE`. O servidor recusa iniciar se faltar algum e diz qual.
+3. Comando de início: `npm start`. Verificação de saúde: `GET /api/saude`.
+4. Backup do banco: `node scripts/backup.js` (o instalador da VPS agenda um por dia).
 
 ### Kiwify
 - **Apps → Webhooks → Criar webhook**
@@ -57,12 +59,13 @@ npm run test:celular
 - **Entrega do produto:** use como acesso externo o link `https://SEU-DOMINIO/app/profissional`. Lá a compradora pede o link de ativação pelo e-mail da compra.
 - **Antes de vender:** use “Testar webhook” na Kiwify e confira em `webhook_events` (tabela do banco) se a oferta foi reconhecida. O sistema identifica a oferta pelo código do link de checkout (`6uu9fod`, `ATH6p6C`, `x2UvqtT`, `gCkpF73`), pelo ID da oferta ou pelo ID do produto. Se a Kiwify enviar outro identificador, adicione-o em `KIWIFY_OFERTAS`.
 
-### Código de acesso (WhatsApp da plataforma)
-- **WhatsApp Cloud API (Meta):** crie um modelo de **autenticação** chamado `codigo_acesso` (pt_BR, botão “copiar código”) e preencha `WA_PLATAFORMA_PHONE_NUMBER_ID` e `WA_PLATAFORMA_TOKEN`.
-- **Twilio Verify, como alternativa:** use `OTP_PROVIDER=twilio_verify` e as três chaves do Twilio.
-
-### E-mail (link de ativação)
+### E-mail (link de ativação e “esqueci minha senha”)
 Crie uma conta no Resend, verifique o domínio do remetente e preencha `RESEND_API_KEY` e `EMAIL_REMETENTE`.
+
+### Entrar na conta
+- **Profissional:** cria a senha na ativação (nome, WhatsApp, nome do estúdio e senha). Depois entra em “Já tenho cadastro” com WhatsApp + senha. Esqueceu: recebe um link no e-mail da compra para criar outra.
+- **Cliente:** no link do estúdio informa nome, WhatsApp e cria uma senha. Em outro estúdio ou outro aparelho, só o WhatsApp e a senha. Esqueceu: a profissional toca em ⋯ na fila → “Código para nova senha” e manda o código de 6 números pelo WhatsApp.
+- Não há código por SMS/WhatsApp para entrar, então não é preciso contratar Twilio nem WhatsApp Cloud API da plataforma.
 
 ### WhatsApp Automático (adicional)
 Cada profissional conecta o próprio número comercial no painel, na aba WhatsApp Automático. Ela informa o número, o Phone Number ID e o token da WhatsApp Cloud API. A conta dela na Meta precisa ter dois modelos aprovados (categoria utilidade, pt_BR), cada um com 5 variáveis:
@@ -80,7 +83,7 @@ Cada profissional conecta o próprio número comercial no painel, na aba WhatsAp
   | `agenda` (R$ 14,89) | `base` + calendário e lembretes |
   | `whatsapp` (R$ 14,89) | `base` + envio automático |
   | `completo` (R$ 16,88) | tudo |
-- **Mesma profissional, nova compra:** se o e-mail da compra é o mesmo, a compra é vinculada direto ao perfil. Se o e-mail é outro, o link de ativação vincula a compra ao WhatsApp já cadastrado, depois do código de acesso.
+- **Mesma profissional, nova compra:** se o e-mail da compra é o mesmo, a compra é vinculada direto ao perfil. Se o e-mail é outro, o link de ativação vincula a compra ao WhatsApp já cadastrado, depois da senha desse cadastro.
 - **Encaixe:** aparecem só as clientes disponíveis na janela cujo serviço cabe inteiro, em ordem de entrada na fila, com o horário sugerido de cada uma. Uma vaga só aceita um encaixe confirmado. Isso é garantido por uma transação e por um índice único no banco.
 - **Isolamento:** toda consulta da profissional é filtrada pelo estúdio dela. A cliente só vê os próprios pedidos, e só nos estúdios em que entrou.
-- **Sessão:** fica num cookie HttpOnly. As ações exigem um cabeçalho do app, como proteção contra CSRF. Os códigos de acesso valem 10 minutos e aceitam 5 tentativas. Há limite de envios por número e por IP. O token do WhatsApp de cada estúdio fica cifrado no banco (AES-256-GCM).
+- **Sessão:** fica num cookie HttpOnly. As ações exigem um cabeçalho do app, como proteção contra CSRF. As senhas ficam guardadas com scrypt e sal (nunca em texto). Há limite de tentativas por número e por IP (10 senhas erradas em 15 minutos bloqueiam o número por um tempo). O código de nova senha da cliente vale 24 horas, aceita 5 tentativas e é de uso único. O token do WhatsApp de cada estúdio fica cifrado no banco (AES-256-GCM).

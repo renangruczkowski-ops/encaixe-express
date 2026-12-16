@@ -160,7 +160,7 @@ CREATE TABLE IF NOT EXISTS sessions (
   created_at INTEGER NOT NULL
 );
 
--- Links de entrada enviados por e-mail (recuperar acesso da profissional)
+-- Links enviados por e-mail para a profissional criar uma nova senha
 CREATE TABLE IF NOT EXISTS login_links (
   token_hash TEXT PRIMARY KEY,
   professional_id INTEGER NOT NULL REFERENCES professionals(id),
@@ -212,6 +212,8 @@ function open(file) {
   db.exec(SCHEMA);
   // Migrações simples (colunas novas em bancos já existentes)
   const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+  if (!cols('professionals').includes('password_hash')) db.exec('ALTER TABLE professionals ADD COLUMN password_hash TEXT');
+  if (!cols('clients').includes('password_hash')) db.exec('ALTER TABLE clients ADD COLUMN password_hash TEXT');
   if (!cols('slots').includes('margin_min')) db.exec('ALTER TABLE slots ADD COLUMN margin_min INTEGER NOT NULL DEFAULT 0');
   // Transação síncrona: BEGIN IMMEDIATE trava a escrita até o COMMIT.
   db.tx = (fn) => {

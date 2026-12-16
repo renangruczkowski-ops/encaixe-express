@@ -93,7 +93,7 @@ function makeKiwify(db, providers) {
   async function sendAddonEmail(purchase) {
     const pac = PACOTES[purchase.pacote];
     await providers.sendEmail(purchase.email, 'Recurso liberado no seu Encaixe Express',
-      `Seu pagamento foi aprovado (${pac.nome}) e o recurso já está no seu painel: ${config.BASE_URL}/app`);
+      `Seu pagamento foi aprovado (${pac.nome}) e o recurso já está no seu painel: ${config.BASE_URL}/app/entrar`);
   }
 
   // Processa um evento. Idempotente: o mesmo pedido + status é aplicado uma única vez.
@@ -165,8 +165,9 @@ function makeKiwify(db, providers) {
     const linked = db.one("SELECT professional_id FROM purchases WHERE email = ? AND professional_id IS NOT NULL LIMIT 1", email);
     if (linked && !pend.length) {
       const link = makeLoginLink(linked.professional_id);
-      await providers.sendEmail(email, 'Seu link de entrada no Encaixe Express',
-        `Toque no link para entrar no seu painel (vale por 30 minutos):\n\n${link}`);
+      await providers.sendEmail(email, 'Crie uma nova senha no Encaixe Express',
+        `Toque no link para entrar no seu painel e criar uma nova senha (vale por 30 minutos):\n\n${link}\n\n` +
+        `Se não foi você que pediu, é só ignorar este e-mail.`);
     }
   }
 

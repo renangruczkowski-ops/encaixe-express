@@ -57,27 +57,21 @@ function lastActivationToken(db, email) {
   if (!row) return null;
   return row.body.match(/\/ativar\/([A-Za-z0-9_-]+)/)[1];
 }
-function lastCode(db, phone) {
-  const row = db.one("SELECT body FROM outbox WHERE channel = 'codigo' AND recipient = ? ORDER BY id DESC LIMIT 1", phone);
-  return row && row.body.match(/(\d{6})/)[1];
-}
 
 // Fluxo completo: compra aprovada -> ativação -> profissional logada no aparelho
-async function buyAndActivate(srv, { order, pacote = 'base', email, nome, whatsapp, estudio }) {
+async function buyAndActivate(srv, { order, pacote = 'base', email, nome, whatsapp, estudio, senha = 'senha123' }) {
   const ev = await kiwifyEvent(srv.base, purchasePayload(order, pacote, email));
   if (ev.status !== 200) throw new Error('webhook falhou ' + JSON.stringify(ev));
   const token = lastActivationToken(srv.db, email);
   const pro = device(srv.base);
-  const r = await pro.post('/api/ativacao/' + token, { nome, whatsapp, estudio });
+  const r = await pro.post('/api/ativacao/' + token, { nome, whatsapp, estudio, senha });
   if (r.status !== 200) throw new Error('ativação falhou ' + JSON.stringify(r.body));
   return { pro, token, ativacao: r.body };
 }
 
-// Cliente entra pelo link do estúdio com nome + WhatsApp + código
-async function clientJoin(srv, dev, slug, nome, whatsapp) {
-  const c = await dev.post('/api/codigo', { whatsapp, finalidade: 'cadastro' });
-  if (c.status !== 200) throw new Error('código falhou ' + JSON.stringify(c.body));
-  return dev.post(`/api/estudios/${slug}/cliente`, { nome, whatsapp, codigo: c.body.codigo_simulado });
+// Cliente entra pelo link do estúdio com nome + WhatsApp + senha
+async function clientJoin(srv, dev, slug, nome, whatsapp, senha = '1234') {
+  return dev.post(`/api/estudios/${slug}/cliente`, { nome, whatsapp, senha });
 }
 
-module.exports = { startServer, device, kiwifyEvent, purchasePayload, lastActivationToken, lastCode, buyAndActivate, clientJoin, sign, CODES };
+module.exports = { startServer, device, kiwifyEvent, purchasePayload, lastActivationToken, buyAndActivate, clientJoin, sign, CODES };

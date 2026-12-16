@@ -49,27 +49,16 @@ const config = {
   OFERTAS: ofertas,
   ATIVACAO_VALIDADE_DIAS: Number(env('ATIVACAO_VALIDADE_DIAS', 30)),
 
-  // Código de acesso (verificação do número): simulacao | whatsapp_cloud | twilio_verify
-  OTP_PROVIDER: env('OTP_PROVIDER', 'simulacao'),
-  // WhatsApp Cloud API (Meta) da plataforma, usado para enviar o código de acesso
-  WA_PLATAFORMA_PHONE_NUMBER_ID: env('WA_PLATAFORMA_PHONE_NUMBER_ID', ''),
-  WA_PLATAFORMA_TOKEN: env('WA_PLATAFORMA_TOKEN', ''),
-  WA_OTP_TEMPLATE: env('WA_OTP_TEMPLATE', 'codigo_acesso'),
   WA_TEMPLATE_IDIOMA: env('WA_TEMPLATE_IDIOMA', 'pt_BR'),
   WA_GRAPH_VERSION: env('WA_GRAPH_VERSION', 'v21.0'),
-  // Twilio Verify (SMS ou WhatsApp)
-  TWILIO_ACCOUNT_SID: env('TWILIO_ACCOUNT_SID', ''),
-  TWILIO_AUTH_TOKEN: env('TWILIO_AUTH_TOKEN', ''),
-  TWILIO_VERIFY_SERVICE_SID: env('TWILIO_VERIFY_SERVICE_SID', ''),
-  TWILIO_CANAL: env('TWILIO_CANAL', 'whatsapp'),
 
-  // E-mail do link de ativação: simulacao | resend
-  EMAIL_PROVIDER: env('EMAIL_PROVIDER', 'simulacao'),
+  // E-mail do link de ativação e de "esqueci minha senha": simulacao | resend
+  EMAIL_PROVIDER: env('EMAIL_PROVIDER', env('SIMULACAO', '0') === '1' ? 'simulacao' : 'resend'),
   RESEND_API_KEY: env('RESEND_API_KEY', ''),
   EMAIL_REMETENTE: env('EMAIL_REMETENTE', 'Encaixe Express <acesso@encaixeexpress.com>'),
 
   // Envio automático para clientes (adicional WhatsApp Automático): simulacao | whatsapp_cloud
-  WHATSAPP_AUTO_PROVIDER: env('WHATSAPP_AUTO_PROVIDER', 'simulacao'),
+  WHATSAPP_AUTO_PROVIDER: env('WHATSAPP_AUTO_PROVIDER', env('SIMULACAO', '0') === '1' ? 'simulacao' : 'whatsapp_cloud'),
 
   // Atrás de proxy/hospedagem (Render, Railway, Nginx): usa o IP real do cabeçalho X-Forwarded-For
   TRUST_PROXY: env('TRUST_PROXY', '0') === '1',
@@ -85,12 +74,9 @@ function checkProduction() {
   if (config.SIMULACAO) return faltando;
   if (!config.KIWIFY_WEBHOOK_TOKEN) faltando.push('KIWIFY_WEBHOOK_TOKEN');
   if (!config.APP_SECRET || config.APP_SECRET.length < 32) faltando.push('APP_SECRET (32+ caracteres)');
-  if (config.OTP_PROVIDER === 'simulacao') faltando.push('OTP_PROVIDER (whatsapp_cloud ou twilio_verify)');
-  if (config.OTP_PROVIDER === 'whatsapp_cloud' && (!config.WA_PLATAFORMA_PHONE_NUMBER_ID || !config.WA_PLATAFORMA_TOKEN)) faltando.push('WA_PLATAFORMA_PHONE_NUMBER_ID / WA_PLATAFORMA_TOKEN');
-  if (config.OTP_PROVIDER === 'twilio_verify' && (!config.TWILIO_ACCOUNT_SID || !config.TWILIO_AUTH_TOKEN || !config.TWILIO_VERIFY_SERVICE_SID)) faltando.push('TWILIO_ACCOUNT_SID / TWILIO_AUTH_TOKEN / TWILIO_VERIFY_SERVICE_SID');
   if (config.EMAIL_PROVIDER === 'simulacao') faltando.push('EMAIL_PROVIDER=resend');
   if (config.EMAIL_PROVIDER === 'resend' && !config.RESEND_API_KEY) faltando.push('RESEND_API_KEY');
-  if (config.WHATSAPP_AUTO_PROVIDER === 'simulacao') faltando.push('WHATSAPP_AUTO_PROVIDER=whatsapp_cloud');
+  if (config.EMAIL_PROVIDER === 'resend' && !process.env.EMAIL_REMETENTE) faltando.push('EMAIL_REMETENTE (ex.: Encaixe Express <acesso@seudominio.com.br>)');
   if (!config.COOKIE_SECURE) faltando.push('BASE_URL com https://');
   return faltando;
 }

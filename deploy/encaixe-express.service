@@ -1,0 +1,18 @@
+# Serviço do Encaixe Express para servidores Linux com systemd (Ubuntu/Debian).
+# Copie para /etc/systemd/system/encaixe-express.service e rode:
+#   systemctl daemon-reload && systemctl enable --now encaixe-express
+[Unit]
+Description=Encaixe Express
+After=network.target
+
+[Service]
+Type=simple
+User=encaixe
+WorkingDirectory=/opt/encaixe-express
+ExecStart=/usr/bin/node --no-warnings=ExperimentalWarning server/server.js
+Restart=always
+RestartSec=3
+Environment=NODE_ENV=production
+
+[Install]
+WantedBy=multi-user.target

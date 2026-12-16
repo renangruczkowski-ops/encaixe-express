@@ -87,96 +87,167 @@ function bindNav(root = app) {
   $$('[data-nav]', root).forEach((el) => el.addEventListener('click', (e) => { e.preventDefault(); nav(el.dataset.nav); }));
 }
 
-// ---------- Fluxo WhatsApp + código ----------
-// Etapa 1: número. Etapa 2: código. onSubmit(whatsapp, codigo) faz a chamada final (o servidor confere o código).
-function phoneCode(box, { finalidade, botao = 'Receber código', extraFields = '', getExtra, onSubmit, prefill = '' }) {
-  box.innerHTML = `<form class="grid" novalidate>
-      ${extraFields}
-      <div><label class="f" for="pc-tel">WhatsApp com DDD</label>
-      <input class="in" id="pc-tel" name="whatsapp" type="tel" inputmode="tel" autocomplete="tel" placeholder="(11) 98765-4321" value="${esc(prefill)}" required></div>
-      <button class="btn main block" type="submit">${esc(botao)}</button>
-      <div class="msg"></div></form>`;
-  const form = $('form', box), msg = $('.msg', box);
-  const tel = $('#pc-tel', box);
-  tel.addEventListener('input', () => {
-    const d = tel.value.replace(/\D/g, '').slice(0, 11);
-    tel.value = d.length > 6 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}` : d.length > 2 ? `(${d.slice(0, 2)}) ${d.slice(2)}` : d;
-  });
-  form.addEventListener('submit', async (e) => {
-    e.preventDefault(); msg.innerHTML = '';
-    const btn = $('button[type=submit]', form);
-    let extra = {};
-    try { extra = getExtra ? getExtra(form) : {}; } catch (err) { showErr(msg, err); return; }
-    busy(btn, true, 'Enviando código…');
-    try {
-      const r = await api('POST', '/api/codigo', { whatsapp: tel.value, finalidade });
-      step2(tel.value, r, extra);
-    } catch (err) { showErr(msg, err); busy(btn, false); }
-  });
-  function step2(whatsapp, r, extra) {
-    box.innerHTML = `<form class="grid" novalidate>
-      <p class="sub" style="margin:0">Enviamos um código de acesso para <b>${esc(r.whatsapp_fmt)}</b>. Ele serve só para confirmar que o número é seu.</p>
-      ${r.codigo_simulado ? `<div class="sim">Simulação: o código seria enviado pelo provedor. Código: <b>${esc(r.codigo_simulado)}</b></div>` : ''}
-      <div><label class="f" for="pc-cod">Código de acesso</label>
-      <input class="in code" id="pc-cod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" required></div>
-      <button class="btn main block" type="submit">Confirmar</button>
-      <button class="link-btn" type="button" data-trocar>Trocar número</button>
-      <div class="msg"></div></form>`;
-    const f2 = $('form', box), m2 = $('.msg', box);
-    $('#pc-cod', box).focus();
-    $('[data-trocar]', box).addEventListener('click', () => phoneCode(box, { finalidade, botao, extraFields, getExtra, onSubmit, prefill: whatsapp }));
-    f2.addEventListener('submit', async (e) => {
-      e.preventDefault(); m2.innerHTML = '';
-      const btn = $('button[type=submit]', f2);
-      busy(btn, true, 'Confirmando…');
-      try { await onSubmit(whatsapp, $('#pc-cod', box).value, extra); }
-      catch (err) { showErr(m2, err); busy(btn, false); }
-    });
-  }
+// ---------- Campos e efeitos ----------
+const CAL_BIG = '<svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="5" width="17" height="15" rx="3.5" stroke="#fff" stroke-width="1.6"/><path d="M3.5 9.5h17M8 3v4M16 3v4" stroke="#fff" stroke-width="1.6" stroke-linecap="round"/><path class="ck" d="m9 14.5 2 2 4-4" stroke="#f6d6dd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
+function telField(id, label = 'Seu WhatsApp com DDD', val = '') {
+  return `<div class="fld"><label class="f" for="${id}">${label}</label><div class="inwrap"><span class="ico" aria-hidden="true">📱</span>
+    <input class="in ic" id="${id}" type="tel" inputmode="tel" autocomplete="tel" placeholder="(11) 98765-4321" value="${esc(val)}" required></div></div>`;
 }
+function txtField(id, label, ph = '', val = '', auto = 'off', ico = '✏️') {
+  return `<div class="fld"><label class="f" for="${id}">${label}</label><div class="inwrap"><span class="ico" aria-hidden="true">${ico}</span>
+    <input class="in ic" id="${id}" autocomplete="${auto}" placeholder="${esc(ph)}" value="${esc(val)}" required></div></div>`;
+}
+function pwField(id, label = 'Senha', auto = 'current-password', hint = '') {
+  return `<div class="fld"><label class="f" for="${id}">${label}</label><div class="inwrap"><span class="ico" aria-hidden="true">🔒</span>
+    <input class="in ic pw" id="${id}" type="password" autocomplete="${auto}" placeholder="••••••" required>
+    <button type="button" class="eye" data-eye="${id}" aria-label="Mostrar senha">👁</button></div>${hint ? `<small class="hint">${hint}</small>` : ''}</div>`;
+}
+function maskTel(el) {
+  const d = el.value.replace(/\D/g, '').replace(/^55(?=\d{10,11}$)/, '').slice(0, 11);
+  el.value = d.length > 6 ? `(${d.slice(0, 2)}) ${d.slice(2, d.length - 4)}-${d.slice(-4)}` : d.length > 2 ? `(${d.slice(0, 2)}) ${d.slice(2)}` : d;
+}
+function bindFields(root = app) {
+  $$('input[type=tel]', root).forEach((el) => { el.addEventListener('input', () => maskTel(el)); if (el.value) maskTel(el); });
+  $$('[data-eye]', root).forEach((b) => b.addEventListener('click', () => {
+    const i = $('#' + b.dataset.eye); const show = i.type === 'password';
+    i.type = show ? 'text' : 'password'; b.classList.toggle('on', show); b.setAttribute('aria-label', show ? 'Esconder senha' : 'Mostrar senha');
+  }));
+}
+function shake(el) { if (!el) return; el.classList.remove('shake'); void el.offsetWidth; el.classList.add('shake'); }
+function confetti(n = 70) {
+  if (matchMedia('(prefers-reduced-motion: reduce)').matches) return;
+  const box = document.createElement('div'); box.className = 'confetti'; box.setAttribute('aria-hidden', 'true');
+  const cores = ['#7a2343', '#e8a5b4', '#f6d6dd', '#c9915b', '#1f7a55', '#5b1530'];
+  for (let i = 0; i < n; i++) {
+    const s = document.createElement('i');
+    s.style.cssText = `--x:${Math.random() * 100}vw;--dx:${(Math.random() - .5) * 40}vw;--r:${Math.random() * 720 - 360}deg;--d:${1.6 + Math.random() * 1.4}s;--w:${6 + Math.random() * 6}px;background:${cores[i % cores.length]};animation-delay:${Math.random() * .3}s;border-radius:${Math.random() > .5 ? '50%' : '2px'}`;
+    box.appendChild(s);
+  }
+  document.body.appendChild(box);
+  setTimeout(() => box.remove(), 3500);
+}
+function countUp(root = app) {
+  $$('[data-count]', root).forEach((el) => {
+    const to = +el.dataset.count; if (!to || matchMedia('(prefers-reduced-motion: reduce)').matches) { el.textContent = to; return; }
+    const t0 = performance.now(), dur = 700;
+    const tick = (t) => { const k = Math.min(1, (t - t0) / dur); el.textContent = Math.round(to * (1 - Math.pow(1 - k, 3))); if (k < 1) requestAnimationFrame(tick); };
+    requestAnimationFrame(tick);
+  });
+}
+// Efeito de toque (ondinha) em botões
+document.addEventListener('pointerdown', (e) => {
+  const b = e.target.closest('.btn, .cta, .choice, .chip, .vtab');
+  if (!b || b.disabled) return;
+  const r = b.getBoundingClientRect(), s = document.createElement('span');
+  s.className = 'ripple'; s.style.left = (e.clientX - r.left) + 'px'; s.style.top = (e.clientY - r.top) + 'px';
+  b.appendChild(s); setTimeout(() => s.remove(), 650);
+});
+const sparkles = (n = 7) => `<div class="sparks" aria-hidden="true">${Array.from({ length: n }, (_, i) => `<i style="--i:${i}">✦</i>`).join('')}</div>`;
 
 // =====================================================================
 // TELAS
 // =====================================================================
 function viewEntrada() {
   document.title = 'Encaixe Express';
-  app.innerHTML = `${topbar({ right: '<a class="link-btn" href="/">Conhecer</a>' })}
-    <section class="hero"><div class="dots"></div>
-      <h1 class="serif">Desmarcou? Encaixe em segundos.</h1>
-      <p>Lista de espera do estúdio, busca de quem cabe na vaga e convite pronto no WhatsApp.</p></section>
+  app.innerHTML = `<div class="topbar"><a href="/app" data-nav="/app" aria-label="Início">${LOGO}</a><div class="sp"></div><a class="link-btn" href="/">Conhecer</a></div>
+    <section class="splash">${sparkles()}<div class="blob b1"></div><div class="blob b2"></div>
+      <div class="big-logo">${CAL_BIG}</div>
+      <h1 class="serif"><span class="w">Desmarcou?</span> <em class="w">Encaixe em segundos.</em></h1>
+      <p>Lista de espera do estúdio, quem cabe na vaga e convite pronto no WhatsApp.</p></section>
     <button class="choice main" data-nav="/app/profissional"><div class="ic">💅</div><div><b>Sou a Profissional</b><span>Comprei e quero criar o meu estúdio</span></div><div class="arr">›</div></button>
-    <button class="choice" data-nav="/app/cliente" style="animation-delay:.08s"><div class="ic">🌸</div><div><b>Sou cliente</b><span>Quero pedir encaixe no meu estúdio</span></div><div class="arr">›</div></button>
-    <div class="card center" style="animation-delay:.16s"><p class="muted" style="margin-bottom:8px">Já usa o Encaixe Express?</p>
-      <button class="btn main block" data-nav="/app/entrar">Já tenho cadastro</button></div>
+    <button class="choice" data-nav="/app/cliente"><div class="ic">🌸</div><div><b>Sou cliente</b><span>Tenho o link do meu estúdio</span></div><div class="arr">›</div></button>
+    <div class="divider"><span>já usa o Encaixe Express?</span></div>
+    <button class="btn soft block" data-nav="/app/entrar">🔑 Já tenho cadastro</button>
     <p class="foot">Suporte: <a href="https://wa.me/${esc(CFG.suporte)}" target="_blank" rel="noopener">WhatsApp</a></p>`;
   bindNav();
 }
 
 function afterLogin(r) {
   if (r.profissional && r.cliente) {
-    app.innerHTML = `${topbar({ back: '/app' })}<div class="card"><h2>Como você quer entrar?</h2><p class="sub">Esse WhatsApp tem um estúdio e também é cliente.</p>
-      <button class="btn main block" data-nav="/app/painel">Painel do meu estúdio</button>
-      <button class="btn block mt" data-nav="/app/meus-estudios">Meus estúdios como cliente</button></div>`;
+    app.innerHTML = `${topbar({ back: '/app' })}<div class="auth-head"><div class="auth-ic">👋</div><h1 class="serif">Como você quer entrar?</h1><p>Esse WhatsApp tem um estúdio e também é cliente.</p></div>
+      <button class="choice main" data-nav="/app/painel"><div class="ic">💅</div><div><b>Painel do meu estúdio</b><span>Vagas, fila e convites</span></div><div class="arr">›</div></button>
+      <button class="choice" data-nav="/app/meus-estudios"><div class="ic">🌸</div><div><b>Meus estúdios como cliente</b><span>Pedidos de encaixe</span></div><div class="arr">›</div></button>`;
     bindNav(); return;
   }
   nav(r.profissional ? '/app/painel' : '/app/meus-estudios');
 }
 
-// Única porta de entrada para quem já tem cadastro
+// "Já tenho cadastro": WhatsApp + senha
 function viewEntrar() {
-  if (ME.profissional || ME.cliente) {
+  const q = new URLSearchParams(R.search());
+  if ((ME.profissional || ME.cliente) && !q.get('esqueci')) {
     const quem = ME.profissional ? ME.profissional.nome : ME.cliente.nome;
-    app.innerHTML = `${topbar({ back: '/app' })}<div class="card"><h2>Já tenho cadastro</h2><p class="sub">Este aparelho já está conectado como <b>${esc(quem)}</b>.</p>
-      <button class="btn main block" id="cont">Continuar como ${esc(first(quem))}</button><button class="btn block mt" id="outro">Entrar com outro WhatsApp</button></div>`;
+    app.innerHTML = `${topbar({ back: '/app' })}<div class="auth-head"><div class="auth-ic">👋</div><h1 class="serif">Oi, ${esc(first(quem))}!</h1><p>Este aparelho já está conectado na sua conta.</p></div>
+      <div class="card glass"><button class="btn main block" id="cont">Continuar como ${esc(first(quem))}</button><button class="btn block mt" id="outro">Entrar com outro WhatsApp</button></div>`;
     bindNav();
     $('#cont').addEventListener('click', () => afterLogin({ profissional: !!ME.profissional, cliente: !!ME.cliente }));
     $('#outro').addEventListener('click', async () => { await api('POST', '/api/sair').catch(() => {}); ME = { profissional: null, cliente: null }; viewEntrar(); });
     return;
   }
-  app.innerHTML = `${topbar({ back: '/app' })}<div class="card"><h2>Já tenho cadastro</h2>
-    <p class="sub">Profissional ou cliente: informe o WhatsApp do seu cadastro. Enviamos um código de acesso para confirmar.</p><div id="pc"></div></div>`;
+  app.innerHTML = `${topbar({ back: '/app' })}
+    ${q.get('link') === 'expirado' ? '<div class="err" style="margin:0 0 12px">Esse link expirou ou já foi usado. Entre com a senha ou peça outro em “Esqueci minha senha”.</div>' : ''}
+    <div class="auth-head"><div class="auth-ic">🔑</div><h1 class="serif">Que bom te ver de novo!</h1><p>Profissional ou cliente: entre com o seu WhatsApp e a sua senha.</p></div>
+    <div class="card glass" id="box"></div>
+    <p class="center muted mt">Primeira vez aqui? <button class="link-btn" data-nav="/app/profissional">Sou profissional</button> · <button class="link-btn" data-nav="/app/cliente">Sou cliente</button></p>`;
   bindNav();
-  phoneCode($('#pc'), { finalidade: 'login', onSubmit: async (whatsapp, codigo) => { const r = await api('POST', '/api/entrar', { whatsapp, codigo }); await loadMe(); afterLogin(r); } });
+  const box = $('#box');
+  const login = (tel = q.get('tel') || '') => {
+    box.innerHTML = `<form id="fl" class="grid" novalidate>${telField('l-tel', 'WhatsApp com DDD', tel)}${pwField('l-pw', 'Senha')}
+      <button class="btn main block" type="submit">Entrar</button><div class="msg"></div></form>
+      <p class="center"><button class="link-btn" id="esq" type="button">Esqueci minha senha</button></p>`;
+    bindFields(box);
+    (tel ? $('#l-pw') : $('#l-tel')).focus();
+    $('#esq').addEventListener('click', () => esqueci($('#l-tel').value));
+    $('#fl').addEventListener('submit', async (e) => {
+      e.preventDefault(); const btn = $('#fl button[type=submit]'), msg = $('#fl .msg'); msg.innerHTML = '';
+      busy(btn, true, 'Entrando…');
+      try { const r = await api('POST', '/api/entrar', { whatsapp: $('#l-tel').value, senha: $('#l-pw').value }); await loadMe(); afterLogin(r); }
+      catch (err) { busy(btn, false); showErr(msg, err); shake(box); }
+    });
+  };
+  const esqueci = (tel = '') => {
+    box.innerHTML = `<h2>Esqueci minha senha</h2><p class="sub">Informe o WhatsApp do seu cadastro.</p>
+      <form id="fe" class="grid" novalidate>${telField('e-tel', 'WhatsApp com DDD', tel)}<button class="btn main block" type="submit">Continuar</button><div class="msg"></div></form>
+      <p class="center"><button class="link-btn" id="volta" type="button">Voltar para entrar</button></p>`;
+    bindFields(box); $('#e-tel').focus();
+    $('#volta').addEventListener('click', () => login($('#e-tel').value));
+    $('#fe').addEventListener('submit', async (e) => {
+      e.preventDefault(); const btn = $('#fe button'), msg = $('#fe .msg'); msg.innerHTML = '';
+      const whatsapp = $('#e-tel').value;
+      busy(btn, true);
+      try {
+        const r = await api('POST', '/api/senha/esqueci', { whatsapp });
+        if (r.tipo === 'email') {
+          box.innerHTML = `<div class="done-ic">📩</div><h2 class="center">Confira o seu e-mail</h2><p class="sub center">Enviamos um link para <b>${esc(r.email)}</b> (o e-mail da compra). Toque nele para entrar e criar uma nova senha. Ele vale por 30 minutos.</p>
+            ${CFG.simulacao ? '<div class="sim">Simulação: o e-mail aparece na Caixa de saída (em “Simular compra”).</div>' : ''}
+            <button class="btn block mt" id="volta">Voltar para entrar</button>`;
+          $('#volta').addEventListener('click', () => login(whatsapp));
+        } else if (r.tipo === 'estudio') codigo(whatsapp);
+        else {
+          box.innerHTML = `<h2>Fale com o suporte</h2><p class="sub">Não encontramos o e-mail da sua compra. Chame o suporte para recuperar o acesso.</p>
+            <a class="btn wa block" href="https://wa.me/${esc(CFG.suporte)}" target="_blank" rel="noopener">Falar com o suporte</a>`;
+        }
+      } catch (err) { busy(btn, false); showErr(msg, err); shake(box); }
+    });
+  };
+  const codigo = (whatsapp) => {
+    box.innerHTML = `<h2>Crie uma nova senha</h2>
+      <div class="tipbox"><b>💬 Peça um código ao seu estúdio</b><span>Mande uma mensagem para a sua profissional. No painel dela tem o botão “Código para nova senha”: ela te envia 6 números pelo WhatsApp.</span></div>
+      <form id="fn" class="grid mt" novalidate>
+        <div class="fld"><label class="f" for="n-cod">Código do estúdio</label><input class="in code" id="n-cod" inputmode="numeric" autocomplete="one-time-code" maxlength="6" placeholder="••••••" required></div>
+        ${pwField('n-pw', 'Nova senha', 'new-password', 'Pelo menos 4 números ou letras.')}
+        <button class="btn main block" type="submit">Salvar e entrar</button><div class="msg"></div></form>
+      <p class="center"><button class="link-btn" id="volta" type="button">Voltar para entrar</button></p>`;
+    bindFields(box); $('#n-cod').focus();
+    $('#volta').addEventListener('click', () => login(whatsapp));
+    $('#fn').addEventListener('submit', async (e) => {
+      e.preventDefault(); const btn = $('#fn button[type=submit]'), msg = $('#fn .msg'); msg.innerHTML = '';
+      busy(btn, true, 'Salvando…');
+      try { await api('POST', '/api/senha/codigo', { whatsapp, codigo: $('#n-cod').value, senha: $('#n-pw').value }); await loadMe(); toast('Senha nova salva ✓'); afterLogin({ cliente: true }); }
+      catch (err) { busy(btn, false); showErr(msg, err); shake(box); }
+    });
+  };
+  if (q.get('esqueci')) esqueci(q.get('tel') || ''); else login();
 }
 
 // "Sou a Profissional": criação do estúdio a partir da compra
@@ -184,16 +255,19 @@ function viewProGate() {
   const expirado = new URLSearchParams(R.search()).get('link') === 'expirado';
   app.innerHTML = `${topbar({ back: '/app' })}
     ${expirado ? '<div class="err" style="margin:0 0 12px">Esse link expirou ou já foi usado. Peça outro abaixo ou entre em “Já tenho cadastro”.</div>' : ''}
-    <section class="hero"><div class="dots"></div><h1 class="serif">Comprou o Encaixe Express?</h1>
-      <p>Assim que o pagamento é aprovado, enviamos um link de ativação para o e-mail usado na compra. Ao abrir, você cria o seu estúdio em menos de um minuto.</p></section>
-    <div class="card"><h2><span class="step">1</span>Abra o link do seu e-mail</h2><p class="sub">Procure a mensagem “Seu acesso ao Encaixe Express está liberado”. Confira também o spam e as promoções.</p>
-      <h2 class="mt"><span class="step">2</span>Não recebeu?</h2><p class="sub">Informe o e-mail da compra e enviamos o link de novo.</p>
-      <form id="fe" class="grid" novalidate><div><label class="f" for="em">E-mail usado na compra</label>
-      <input class="in" id="em" type="email" inputmode="email" autocomplete="email" placeholder="voce@email.com" required></div>
-      <button class="btn main block" type="submit">Enviar link de ativação</button><div class="msg"></div></form></div>
+    <div class="auth-head"><div class="auth-ic">💅</div><h1 class="serif">Comprou? Seu estúdio fica pronto em 1 minuto.</h1></div>
+    <div class="steps3">
+      <div class="s3"><i>1</i><b>Abra o e-mail</b><span>“Seu acesso ao Encaixe Express está liberado”</span></div>
+      <div class="s3"><i>2</i><b>Toque no link</b><span>Nome, WhatsApp, estúdio e uma senha</span></div>
+      <div class="s3"><i>3</i><b>Pronto!</b><span>Seu painel e o link do estúdio</span></div>
+    </div>
+    <div class="card glass"><h2>Não achou o e-mail?</h2><p class="sub">Confira o spam e as promoções. Ou informe o e-mail da compra e mandamos de novo.</p>
+      <form id="fe" class="grid" novalidate>${txtField('em', 'E-mail usado na compra', 'voce@email.com', '', 'email', '✉️')}
+      <button class="btn main block" type="submit">Enviar o link de novo</button><div class="msg"></div></form></div>
     <p class="center muted">Ainda não comprou? <a href="/#pacotes">Ver os pacotes</a></p>
     <p class="center mt"><button class="link-btn" data-nav="/app/entrar">Já tenho cadastro</button></p>`;
   bindNav();
+  $('#em').type = 'email'; $('#em').inputMode = 'email';
   $('#fe').addEventListener('submit', async (e) => {
     e.preventDefault(); const btn = $('#fe button'), msg = $('#fe .msg');
     busy(btn, true);
@@ -204,17 +278,18 @@ function viewProGate() {
 }
 
 function linkForm(titulo) {
-  return `<div class="card"><h2>${titulo}</h2>
-    <p class="sub">Cole o link que a sua profissional enviou. Você entra só com nome e WhatsApp.</p>
-    <form id="fl" class="grid" novalidate><input class="in" id="lk" placeholder="encaixeexpress.com/studio/nome-do-estudio" autocapitalize="off" autocorrect="off">
+  return `<div class="card glass"><h2>${titulo}</h2>
+    <p class="sub">Cole o link que a sua profissional enviou.</p>
+    <form id="fl" class="grid" novalidate>${txtField('lk', 'Link do estúdio', 'encaixeexpress.com/studio/nome-do-estudio', '', 'off', '🔗')}
     <button class="btn main block" type="submit">Abrir estúdio</button><div class="msg"></div></form></div>`;
 }
 function bindLinkForm() {
+  $('#lk').setAttribute('autocapitalize', 'off');
   $('#fl').addEventListener('submit', (e) => {
     e.preventDefault();
     const v = $('#lk').value.trim();
     const m = v.match(/studio\/([a-z0-9-]+)/i) || v.match(/^([a-z0-9-]+)$/i);
-    if (!m) { showErr($('#fl .msg'), 'Cole o link completo do estúdio.'); return; }
+    if (!m) { showErr($('#fl .msg'), 'Cole o link completo do estúdio.'); shake($('#fl')); return; }
     nav('/studio/' + m[1].toLowerCase());
   });
 }
@@ -222,11 +297,22 @@ function bindLinkForm() {
 // "Sou cliente": primeira entrada, sempre pelo link do estúdio
 function viewClienteGate() {
   app.innerHTML = `${topbar({ back: '/app' })}
-    <section class="hero"><div class="dots"></div><h1 class="serif">Quer um encaixe?</h1>
-      <p>Abra o link do estúdio, informe seu nome e WhatsApp e diga quando pode ir. Se abrir uma vaga que combine, a profissional te chama.</p></section>
+    <div class="auth-head"><div class="auth-ic">🌸</div><h1 class="serif">Quer um encaixe?</h1><p>Abra o link do seu estúdio, faça um cadastro rapidinho e diga quando pode ir. Se abrir um horário que combine, a profissional te chama.</p></div>
     ${linkForm('Tem o link do estúdio?')}
     <p class="center mt"><button class="link-btn" data-nav="/app/entrar">Já tenho cadastro</button></p>`;
   bindNav(); bindLinkForm();
+}
+
+function senhaModal() {
+  modal(`<h3 class="serif">Trocar senha</h3><form id="ts" class="grid mt" novalidate>${pwField('t-pw', 'Nova senha', 'new-password', ME.profissional ? 'Pelo menos 6 caracteres.' : 'Pelo menos 4 números ou letras.')}
+    <button class="btn main block" type="submit">Salvar senha</button><div class="msg"></div></form><button class="btn block mt" data-close>Voltar</button>`, (s, close) => {
+    bindFields(s); $('#t-pw', s).focus();
+    $('#ts', s).addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try { await api('POST', '/api/conta/senha', { senha: $('#t-pw', s).value }); close(); toast('Senha nova salva ✓'); }
+      catch (err) { showErr($('#ts .msg', s), err); }
+    });
+  });
 }
 
 // Estúdios da cliente já cadastrada (depois de "Já tenho cadastro")
@@ -234,12 +320,13 @@ function viewMeusEstudios() {
   const c = ME.cliente;
   if (!c) return nav('/app/entrar', true);
   app.innerHTML = `${topbar({ back: '/app', right: '<button class="link-btn" id="sair">Sair</button>' })}
-    <h1 class="serif" style="font-size:25px;margin:4px 2px 4px;color:var(--vinho)">Oi, ${esc(first(c.nome))}!</h1>
-    <p class="muted" style="margin:0 2px 14px">Seus estúdios</p>
-    ${c.estudios.length ? c.estudios.map((s, i) => `<button class="choice" data-nav="/studio/${esc(s.slug)}" style="animation-delay:${i * 60}ms"><div class="ic">💅</div><div><b>${esc(s.nome)}</b><span>com ${esc(s.profissional)}</span></div><div class="arr">›</div></button>`).join('')
+    <div class="auth-head left"><h1 class="serif">Oi, ${esc(first(c.nome))}! <span class="wave">👋</span></h1><p>Seus estúdios</p></div>
+    ${c.estudios.length ? c.estudios.map((s) => `<button class="choice" data-nav="/studio/${esc(s.slug)}"><div class="ic mono-s">${initial(s.nome)}</div><div><b>${esc(s.nome)}</b><span>com ${esc(s.profissional)}</span></div><div class="arr">›</div></button>`).join('')
       : '<div class="card empty"><span class="big">🔗</span>Você ainda não entrou em nenhum estúdio. Abra o link enviado pela sua profissional.</div>'}
-    ${linkForm('Entrar em outro estúdio')}`;
+    ${linkForm('Entrar em outro estúdio')}
+    <p class="center"><button class="link-btn" id="tsen">Trocar senha</button></p>`;
   $('#sair').addEventListener('click', logout);
+  $('#tsen').addEventListener('click', senhaModal);
   bindNav(); bindLinkForm();
 }
 
@@ -251,60 +338,59 @@ async function logout() {
 
 // ---------- Ativação ----------
 async function viewAtivar(token) {
-  app.innerHTML = `${topbar()}<div class="card empty">Carregando…</div>`;
+  app.innerHTML = `${topbar()}<div class="card empty"><div class="spin"></div>Carregando…</div>`;
   let info;
   try { info = await api('GET', '/api/ativacao/' + encodeURIComponent(token)); }
   catch (e) {
-    app.innerHTML = `${topbar()}<div class="card"><h2>Link inválido</h2><p class="sub">${esc(e.message)}</p><button class="btn main block" data-nav="/app/profissional">Ir para a área da profissional</button></div>`;
+    app.innerHTML = `${topbar()}<div class="card"><h2>Link inválido</h2><p class="sub">${esc(e.message)}</p><button class="btn main block" data-nav="/app/profissional">Pedir um link novo</button></div>`;
     return bindNav();
   }
-  const pac = `<div class="info" style="margin:0 0 12px">Compra aprovada: <b>${esc(info.pacote || 'Encaixe Express')}</b>${info.email ? ` · ${esc(info.email)}` : ''}</div>`;
+  const pac = `<div class="okbox">✓ Compra aprovada: <b>${esc(info.pacote || 'Encaixe Express')}</b>${info.email ? `<span>${esc(info.email)}</span>` : ''}</div>`;
   if (info.estado !== 'pronto') {
-    const txt = { usado: 'Este link já foi usado para criar ou atualizar um estúdio. Entre com o seu WhatsApp.', expirado: 'Este link expirou. Peça um novo informando o e-mail da compra.', indisponivel: info.mensagem }[info.estado];
-    app.innerHTML = `${topbar()}<div class="card"><h2>Ativação</h2>${pac}<p class="sub">${esc(txt)}</p><button class="btn main block" data-nav="${info.estado === 'usado' ? '/app/entrar' : '/app/profissional'}">${info.estado === 'usado' ? 'Já tenho cadastro' : 'Pedir novo link'}</button></div>`;
+    const txt = { usado: 'Este link já foi usado para criar ou atualizar um estúdio. Entre com o seu WhatsApp e senha.', expirado: 'Este link expirou. Peça um novo informando o e-mail da compra.', indisponivel: info.mensagem }[info.estado];
+    app.innerHTML = `${topbar()}<div class="card"><h2>Ativação</h2>${pac}<p class="sub mt">${esc(txt)}</p><button class="btn main block" data-nav="${info.estado === 'usado' ? '/app/entrar' : '/app/profissional'}">${info.estado === 'usado' ? 'Já tenho cadastro' : 'Pedir novo link'}</button></div>`;
     return bindNav();
   }
   app.innerHTML = `${topbar()}
-    <section class="hero"><div class="dots"></div><h1 class="serif">Pagamento aprovado! Vamos criar o seu estúdio.</h1><p>Leva menos de um minuto.</p></section>
-    ${info.conta_atual ? `<div class="card"><h2>Você já tem um estúdio</h2><p class="sub">Entrou como ${esc(info.conta_atual.nome)}. Adicione esta compra ao seu perfil.</p>${pac}
-      <button class="btn main block" id="usar">Adicionar ao meu estúdio</button><div class="msg" id="um"></div></div>` : ''}
-    <div class="card"><h2>${info.conta_atual ? 'Ou crie outro cadastro' : 'Seus dados'}</h2>${info.conta_atual ? '' : pac}
-      <form id="fa" class="grid" novalidate>
-        <div><label class="f" for="a-nome">Nome completo</label><input class="in" id="a-nome" autocomplete="name" value="${esc(info.nome_compra)}" required></div>
-        <div><label class="f" for="a-tel">WhatsApp com DDD</label><input class="in" id="a-tel" type="tel" inputmode="tel" autocomplete="tel" placeholder="(11) 98765-4321" required></div>
-        <div><label class="f" for="a-est">Nome do estúdio</label><input class="in" id="a-est" placeholder="Ex.: Unhas da Ana" required></div>
-        <div id="a-cod-box" class="hidden"></div>
+    <section class="splash small">${sparkles(5)}<div class="big-logo">${CAL_BIG}</div><h1 class="serif">Pagamento aprovado!</h1><p>Vamos criar o seu estúdio. Leva menos de um minuto.</p></section>
+    ${info.conta_atual ? `<div class="card glass"><h2>Você já tem um estúdio</h2><p class="sub">Entrou como ${esc(info.conta_atual.nome)}. Adicione esta compra ao seu perfil.</p>${pac}
+      <button class="btn main block mt" id="usar">Adicionar ao meu estúdio</button><div class="msg" id="um"></div></div>` : ''}
+    <div class="card glass" id="cbox"><h2>${info.conta_atual ? 'Ou crie outro cadastro' : 'Seus dados'}</h2>${info.conta_atual ? '' : pac}
+      <form id="fa" class="grid mt" novalidate>
+        ${txtField('a-nome', 'Nome completo', 'Ex.: Ana Souza', info.nome_compra, 'name', '🙂')}
+        ${telField('a-tel', 'WhatsApp com DDD')}
+        <div id="novo-box" class="grid">${txtField('a-est', 'Nome do estúdio', 'Ex.: Unhas da Ana', '', 'organization', '💅')}
+        ${pwField('a-pw', 'Crie uma senha', 'new-password', 'Pelo menos 6 caracteres. Você entra com o WhatsApp e esta senha.')}</div>
+        <div id="ja-box" class="hidden"></div>
         <button class="btn main block" type="submit">Criar meu estúdio</button>
-        <p class="muted center">O e-mail da compra pode ser diferente. Usamos este WhatsApp para você entrar depois.</p>
+        <p class="muted center">O e-mail da compra pode ser diferente do WhatsApp.</p>
         <div class="msg"></div></form></div>`;
-  const done = (r) => { nav('/app/painel' + (r.novo ? '?bem-vinda=1' : '?compra=1')); };
+  bindFields();
+  const done = (r) => { confetti(); setTimeout(() => nav('/app/painel' + (r.novo ? '?bem-vinda=1' : '?compra=1')), 700); };
   if (info.conta_atual) $('#usar').addEventListener('click', async (e) => {
-    busy(e.target, true);
+    const b = e.currentTarget; busy(b, true);
     try { const r = await api('POST', '/api/ativacao/' + encodeURIComponent(token), { usar_conta_atual: true }); await loadMe(); done(r); }
-    catch (err) { showErr($('#um'), err); busy(e.target, false); }
+    catch (err) { showErr($('#um'), err); busy(b, false); }
   });
-  let precisaCodigo = false;
+  let jaTem = false;
   $('#fa').addEventListener('submit', async (e) => {
     e.preventDefault();
     const btn = $('#fa button[type=submit]'), msg = $('#fa .msg'); msg.innerHTML = '';
-    const body = { nome: $('#a-nome').value, whatsapp: $('#a-tel').value, estudio: $('#a-est').value };
-    if (precisaCodigo) body.codigo = $('#a-cod').value;
+    const body = { nome: $('#a-nome').value, whatsapp: $('#a-tel').value };
+    if (jaTem) body.senha_atual = $('#a-sa').value; else { body.estudio = $('#a-est').value; body.senha = $('#a-pw').value; }
     busy(btn, true, 'Criando…');
     try { const r = await api('POST', '/api/ativacao/' + encodeURIComponent(token), body); await loadMe(); done(r); }
     catch (err) {
       busy(btn, false);
-      if (err.data && err.data.precisa_codigo && !precisaCodigo) {
-        try {
-          const c = await api('POST', '/api/codigo', { whatsapp: body.whatsapp, finalidade: 'vincular' });
-          precisaCodigo = true;
-          const box = $('#a-cod-box'); box.classList.remove('hidden');
-          box.innerHTML = `<div class="info" style="margin:0 0 8px">Esse WhatsApp já tem um estúdio. Enviamos um código para ${esc(c.whatsapp_fmt)}: confirme para adicionar a compra ao seu perfil.</div>
-            ${c.codigo_simulado ? `<div class="sim" style="margin:0 0 8px">Simulação. Código: <b>${esc(c.codigo_simulado)}</b></div>` : ''}
-            <label class="f" for="a-cod">Código de acesso</label><input class="in code" id="a-cod" inputmode="numeric" maxlength="6" autocomplete="one-time-code">`;
-          $('#a-est').closest('div').classList.add('hidden');
-          btn.textContent = 'Confirmar e adicionar';
-        } catch (e2) { showErr(msg, e2); }
-      } else showErr(msg, err);
+      if (err.data && err.data.precisa_senha && !jaTem) {
+        jaTem = true;
+        $('#novo-box').classList.add('hidden');
+        const box = $('#ja-box'); box.classList.remove('hidden');
+        box.innerHTML = `<div class="tipbox"><b>👋 Esse WhatsApp já tem um estúdio</b><span>Digite a senha dele para juntar esta compra ao seu perfil.</span></div>${pwField('a-sa', 'Senha do seu estúdio')}
+          <p class="center"><button class="link-btn" type="button" data-nav="/app/entrar?esqueci=1">Esqueci minha senha</button></p>`;
+        bindFields(box); bindNav(box); $('#a-sa').focus();
+        btn.textContent = 'Juntar ao meu estúdio';
+      } else { showErr(msg, err); shake($('#cbox')); }
     }
   });
 }
@@ -312,45 +398,63 @@ async function viewAtivar(token) {
 // ---------- Estúdio (link público) ----------
 async function viewStudio(slug) {
   clearInterval(pollTimer);
-  app.innerHTML = `${topbar()}<div class="card empty">Carregando…</div>`;
+  app.innerHTML = `${topbar()}<div class="card empty"><div class="spin"></div>Carregando…</div>`;
   let st;
   try { st = await api('GET', '/api/estudios/' + encodeURIComponent(slug)); }
   catch (e) { app.innerHTML = `${topbar({ back: '/app' })}<div class="card empty"><span class="big">🔎</span>${esc(e.message)}</div>`; return bindNav(); }
   document.title = st.nome + ' · Encaixe Express';
   if (st.sessao_cliente && st.sessao_cliente.membro) return viewClientArea(slug);
   app.innerHTML = `${topbar({ back: '/app' })}
-    <div class="card studio-hero"><div class="mono">${initial(st.nome)}</div><h1 class="serif">${esc(st.nome)}</h1>
+    <div class="card studio-hero">${sparkles(5)}<div class="mono">${initial(st.nome)}</div><h1 class="serif">${esc(st.nome)}</h1>
       <p class="muted">Estúdio de ${esc(st.profissional)}</p>
-      ${st.ativo ? '' : '<div class="err">Este estúdio não está recebendo pedidos no momento.</div>'}
-      <button class="btn main block mt" id="sou">Sou cliente</button></div>
-    <div id="cad"></div>
-    <p class="foot">Você entra só com nome e WhatsApp. Sem senha, sem e-mail e sem pagamento.</p>`;
+      <p class="pitch">Peça encaixe e seja chamada quando abrir um horário que combine com você.</p>
+      ${st.ativo ? '' : '<div class="err">Este estúdio não está recebendo pedidos no momento.</div>'}</div>
+    <div class="card glass" id="cad"></div>
+    <p class="foot">Sem e-mail e sem pagamento. Seu WhatsApp só é usado pelo estúdio para te chamar.</p>`;
   bindNav();
-  $('#sou').addEventListener('click', () => {
-    $('#sou').classList.add('hidden');
-    const cad = $('#cad');
-    if (st.sessao_cliente) {
-      cad.innerHTML = `<div class="card"><h2>Continuar como ${esc(first(st.sessao_cliente.nome))}?</h2><p class="sub">Você já tem cadastro. Vamos adicionar ${esc(st.nome)} aos seus estúdios.</p>
-        <button class="btn main block" id="entrar">Entrar no estúdio</button><button class="link-btn mt" id="outro">Não sou eu</button><div class="msg"></div></div>`;
-      $('#entrar').addEventListener('click', async (e) => {
-        busy(e.target, true);
-        try { await api('POST', `/api/estudios/${encodeURIComponent(slug)}/entrar`); await loadMe(); viewClientArea(slug); }
-        catch (err) { showErr($('#cad .msg'), err); busy(e.target, false); }
-      });
-      $('#outro').addEventListener('click', async () => { await api('POST', '/api/sair').catch(() => {}); ME = { profissional: null, cliente: null }; viewStudio(slug); });
-      return;
-    }
-    cad.innerHTML = '<div class="card"><h2>Seus dados</h2><p class="sub">Informe seu nome e WhatsApp. Enviamos um código de acesso para confirmar o número.</p><div id="pc"></div></div>';
-    phoneCode($('#pc'), {
-      finalidade: 'cadastro', botao: 'Continuar',
-      extraFields: '<div><label class="f" for="c-nome">Seu nome</label><input class="in" id="c-nome" autocomplete="name" required></div>',
-      getExtra: () => { const n = $('#c-nome').value.trim(); if (n.length < 2) throw new Error('Informe o seu nome.'); return { nome: n }; },
-      onSubmit: async (whatsapp, codigo, extra) => {
-        await api('POST', `/api/estudios/${encodeURIComponent(slug)}/cliente`, { nome: extra.nome, whatsapp, codigo });
-        await loadMe(); viewClientArea(slug);
-      },
+  const cad = $('#cad');
+  if (st.sessao_cliente) {
+    cad.innerHTML = `<h2>Continuar como ${esc(first(st.sessao_cliente.nome))}?</h2><p class="sub">Você já tem cadastro. Vamos adicionar ${esc(st.nome)} aos seus estúdios.</p>
+      <button class="btn main block" id="entrar">Entrar no estúdio</button><p class="center"><button class="link-btn mt" id="outro">Não sou eu</button></p><div class="msg"></div>`;
+    $('#entrar').addEventListener('click', async (e) => {
+      const b = e.currentTarget; busy(b, true);
+      try { await api('POST', `/api/estudios/${encodeURIComponent(slug)}/entrar`); await loadMe(); viewClientArea(slug); }
+      catch (err) { showErr($('#cad .msg'), err); busy(b, false); }
     });
-    $('#c-nome').focus();
+    $('#outro').addEventListener('click', async () => { await api('POST', '/api/sair').catch(() => {}); ME = { profissional: null, cliente: null }; viewStudio(slug); });
+    return;
+  }
+  cad.innerHTML = `<h2 id="cad-t">Entre para pedir encaixe</h2><p class="sub" id="cad-s">É rapidinho: nome, WhatsApp e uma senha.</p>
+    <form id="fc" class="grid" novalidate>
+      <div id="nome-box">${txtField('c-nome', 'Seu nome', 'Como a profissional te chama', '', 'name', '🙂')}</div>
+      ${telField('pc-tel')}
+      ${pwField('c-pw', 'Crie uma senha', 'new-password', 'Pelo menos 4 números ou letras. É com ela que você entra de novo.')}
+      <button class="btn main block" type="submit" id="c-go">Entrar no estúdio</button><div class="msg"></div></form>`;
+  bindFields(cad);
+  let ja = false;
+  $('#fc').addEventListener('submit', async (e) => {
+    e.preventDefault();
+    const btn = $('#c-go'), msg = $('#fc .msg'); msg.innerHTML = '';
+    busy(btn, true, 'Entrando…');
+    try {
+      await api('POST', `/api/estudios/${encodeURIComponent(slug)}/cliente`, { nome: $('#c-nome').value, whatsapp: $('#pc-tel').value, senha: $('#c-pw').value || undefined });
+      await loadMe(); toast('Bem-vinda! 🌸'); viewClientArea(slug);
+    } catch (err) {
+      busy(btn, false);
+      if (err.data && err.data.ja_cadastrada && !ja) {
+        ja = true;
+        $('#nome-box').classList.add('hidden');
+        $('#cad-t').textContent = `Oi${err.data.nome ? ', ' + err.data.nome : ''}! Você já tem cadastro.`;
+        $('#cad-s').innerHTML = `Digite a sua senha para entrar em ${esc(st.nome)}. <button class="link-btn" type="button" id="esq2">Esqueci minha senha</button>`;
+        $('#esq2').addEventListener('click', () => nav('/app/entrar?esqueci=1&tel=' + encodeURIComponent($('#pc-tel').value)));
+        $('label[for=c-pw]').textContent = 'Sua senha';
+        $('#c-pw').setAttribute('autocomplete', 'current-password');
+        const hint = $('#fc .hint'); if (hint) hint.remove();
+        btn.textContent = 'Entrar';
+        $('#c-pw').value = ''; $('#c-pw').focus();
+        shake(cad);
+      } else { showErr(msg, err); shake(cad); }
+    }
   });
 }
 
@@ -525,9 +629,9 @@ async function viewPainel(tab = 'vaga') {
   }
   const tabIdx = Math.max(0, MAIN_TABS.findIndex(([k]) => k === tab));
   app.innerHTML = `${vhead()}
-    ${q.get('bem-vinda') ? '<div class="info" style="margin:0 0 12px">Estúdio criado! Cadastre seus serviços e compartilhe o seu link.</div>' : ''}
+    ${q.get('bem-vinda') ? '<div class="welcome"><b>🎉 Estúdio criado!</b><span>Cadastre seus serviços e compartilhe o seu link com as clientes.</span></div>' : ''}
     ${q.get('compra') ? '<div class="info" style="margin:0 0 12px">Compra adicionada ao seu estúdio.</div>' : ''}
-    <section class="hero"><div class="dots"></div>
+    <section class="hero"><div class="dots"></div>${sparkles(5)}
       <h1 class="serif">Uma cliente desmarcou?</h1>
       <p>Informe a vaga, veja quem já pediu encaixe e copie um convite pronto para mandar no WhatsApp.</p>
       <div class="hrow"><button class="cta light" id="cp" type="button">🔗 Copiar link do estúdio</button><a class="cta ghost" id="shwa" href="${esc(waLink('', shareMsg()))}" target="_blank" rel="noopener">Compartilhar no WhatsApp</a></div>
@@ -535,11 +639,12 @@ async function viewPainel(tab = 'vaga') {
     </section>
     ${shortcuts()}
     ${!P.contagem.servicos ? '<div class="card"><h2>Primeiro passo</h2><p class="sub">Cadastre seus serviços e a duração de cada um. Sem isso, suas clientes não conseguem pedir encaixe.</p><button class="btn main block" data-nav="/app/painel/servicos">Cadastrar serviços</button></div>' : ''}
-    <div class="stats"><div class="stat"><b>${P.contagem.pendentes}</b><span>na fila</span></div><div class="stat"><b>${P.contagem.convites}</b><span>convites feitos</span></div><div class="stat"><b>${P.contagem.confirmados}</b><span>vagas preenchidas</span></div></div>
+    <div class="stats"><div class="stat"><b data-count="${P.contagem.pendentes}">0</b><span>na fila</span></div><div class="stat"><b data-count="${P.contagem.convites}">0</b><span>convites feitos</span></div><div class="stat"><b data-count="${P.contagem.confirmados}">0</b><span>vagas preenchidas</span></div></div>
     ${has('agenda') && P.lembretes && P.lembretes.length ? `<div class="card"><h2>🔔 Lembretes: hoje e amanhã</h2>${P.lembretes.map((a) => `<div class="appt"><div class="h">${fmtHora(a.inicio)}</div><div class="main"><b>${esc(a.cliente)}</b><div class="meta">${a.data === todayISO() ? 'Hoje' : 'Amanhã'} · ${esc(a.servico)}</div></div></div>`).join('')}</div>` : ''}
     <nav class="vtabs" id="tabs"><div class="pill" style="transform:translateX(${tabIdx * 100}%)"></div>${MAIN_TABS.map(([k, l]) => `<button class="vtab ${k === MAIN_TABS[tabIdx][0] ? 'on' : ''}" data-tab="${k}" type="button">${l}${k === 'fila' ? `<span class="n">${P.contagem.pendentes}</span>` : ''}</button>`).join('')}</nav>
     <div id="view"></div>${footer()}`;
-  bindHead(); bindNav();
+  bindHead(); bindNav(); countUp();
+  if (q.get('bem-vinda')) confetti();
   $('#cp').addEventListener('click', async () => { await copy(P.estudio.link); toast('Link copiado ✓'); });
   $$('#tabs .vtab').forEach((b, i) => b.addEventListener('click', () => {
     $('#tabs .pill').style.transform = `translateX(${i * 100}%)`;
@@ -590,7 +695,7 @@ function qItem(p, i) {
     <div class="m-main"><b>${esc(p.cliente.nome)}</b>${p.status === 'convidada' ? '<span class="st convidada">convidada</span>' : ''}${p.origem === 'profissional' ? '' : ''}
     <div class="meta">${esc(p.servico)} · ${durTxt(p.duracao)} · ${esc(p.disponibilidade_texto)}</div>
     <div class="meta"><a href="${esc(waLink(p.cliente.whatsapp, ''))}" target="_blank" rel="noopener">${esc(p.cliente.whatsapp_fmt)}</a>${p.observacao ? ` · “${esc(p.observacao)}”` : ''}</div></div>
-    <button class="del" data-del="${p.id}" data-n="${esc(p.cliente.nome)}" aria-label="Tirar da fila">✕</button></div>`;
+    <button class="del" data-del="${p.id}" data-cli="${p.cliente.id}" data-n="${esc(p.cliente.nome)}" aria-label="Opções de ${esc(p.cliente.nome)}">⋯</button></div>`;
 }
 async function tabFila(v) {
   const [{ pedidos }, { servicos }, painel] = await Promise.all([api('GET', '/api/pro/lista'), api('GET', '/api/pro/servicos'), api('GET', '/api/pro/painel')]);
@@ -619,10 +724,26 @@ async function tabFila(v) {
       catch (err) { showErr($('#fm .msg'), err); }
     });
   }
-  $$('[data-del]', v).forEach((b) => b.addEventListener('click', () => modal(`<h3>Tirar ${esc(b.dataset.n)} da fila?</h3><p class="sub">O pedido vai para o histórico e a cliente vê o novo status.</p>
-      <button class="btn main block" data-a="encerrar">Encerrar pedido</button><button class="btn no block mt" data-a="recusar">Recusar pedido</button><button class="btn block mt" data-close>Voltar</button>`, (s, close) => {
+  $$('[data-del]', v).forEach((b) => b.addEventListener('click', () => modal(`<h3>${esc(b.dataset.n)}</h3><p class="sub">O que você quer fazer?</p>
+      <button class="menu-item" data-cod>🔑 Código para nova senha<span>se ela esqueceu</span></button>
+      <button class="menu-item" data-a="encerrar">✓ Encerrar pedido<span>sai da fila</span></button>
+      <button class="menu-item" data-a="recusar" style="color:var(--no)">✕ Recusar pedido</button>
+      <button class="btn block mt" data-close>Voltar</button>`, (s, close) => {
+    $('[data-cod]', s).addEventListener('click', async () => {
+      try {
+        const r = await api('POST', `/api/pro/clientes/${b.dataset.cli}/codigo`, {});
+        s.innerHTML = `<h3>Código para ${esc(first(b.dataset.n))}</h3><p class="sub">Mande para ela. Com ele, ela cria uma nova senha em “Já tenho cadastro → Esqueci minha senha”. Vale por 24 horas.</p>
+          <div class="bigcode">${esc(r.codigo).split('').map((c, i) => `<i style="animation-delay:${i * 70}ms">${c}</i>`).join('')}</div>
+          <a class="btn wa block mt" href="${esc(r.whatsapp_link)}" target="_blank" rel="noopener">Enviar no WhatsApp dela</a>
+          <button class="btn block mt" id="cpcod">Copiar mensagem</button><button class="btn block mt" data-close>Fechar</button>`;
+        $('#cpcod', s).addEventListener('click', async () => { await copy(r.mensagem); toast('Mensagem copiada ✓'); });
+        $$('[data-close]', s).forEach((x) => x.addEventListener('click', close));
+      } catch (e) { toast(e.message); }
+    });
     $$('[data-a]', s).forEach((x) => x.addEventListener('click', async () => {
-      try { await api('POST', `/api/pro/pedidos/${b.dataset.del}/${x.dataset.a}`, {}); close(); toast(x.dataset.a === 'recusar' ? 'Pedido recusado' : 'Pedido encerrado'); viewPainel('fila'); }
+      const acao = x.dataset.a;
+      if (!(await ask(acao === 'recusar' ? `Recusar o pedido de ${b.dataset.n}?` : `Encerrar o pedido de ${b.dataset.n}?`))) return;
+      try { await api('POST', `/api/pro/pedidos/${b.dataset.del}/${acao}`, {}); toast(acao === 'recusar' ? 'Pedido recusado' : 'Pedido encerrado'); viewPainel('fila'); }
       catch (e) { toast(e.message); }
     }));
   })));
@@ -784,7 +905,8 @@ function composer(f, vaga, scroll) {
       const r = await api('POST', `/api/pro/pedidos/${p.id}/confirmar`, { vaga_id: vaga.id });
       const conf = fillMsg(tplText('conf'), p, vaga, f.sugestao);
       const auto = r.whatsapp_automatico && r.whatsapp_automatico.enviado;
-      $('#res').innerHTML = `<div class="card center"><div style="font-size:44px">🎉</div><h2>Vaga confirmada!</h2>
+      confetti();
+      $('#res').innerHTML = `<div class="card center celebrate"><div class="party">🎉</div><h2>Vaga confirmada!</h2>
         <p class="sub">${esc(p.cliente.nome)} · ${dateBR(r.data)} às ${fmtHora(r.horario)} · ${esc(p.servico)}</p>
         ${auto ? '<div class="info">Confirmação enviada automaticamente pelo seu WhatsApp comercial.</div>' : `<div class="bubble" style="text-align:left">${esc(conf)}<small>prévia · ${hhmmNow()} ✓✓</small></div>
         <div class="actions"><button class="btn copy" id="cc" type="button">📋 Copiar confirmação</button><a class="btn wa2" href="${esc(waLink(p.cliente.whatsapp, conf))}" target="_blank" rel="noopener">Abrir no WhatsApp</a></div>`}
@@ -958,13 +1080,24 @@ async function tabWhatsapp(v) {
 // ---------- Conta ----------
 async function tabConta(v) {
   const nomes = { base: 'Painel, link, lista, busca de encaixe e mensagens', agenda: 'Agenda Completa', whatsapp: 'WhatsApp Automático' };
-  v.innerHTML = `<div class="card"><h2>${esc(P.profissional.nome)}</h2><p class="sub">${esc(P.profissional.whatsapp_fmt)}</p>
+  const nova = new URLSearchParams(R.search()).get('nova_senha');
+  v.innerHTML = `<div class="card glass ${nova ? 'highlight' : ''}" id="csen"><h2>${nova ? '🔑 Crie a sua nova senha' : '🔑 Senha'}</h2>
+      <p class="sub">${nova ? 'Você entrou pelo link do e-mail. Escolha uma senha nova para os próximos acessos.' : 'Você entra com o WhatsApp ' + esc(P.profissional.whatsapp_fmt) + ' e a sua senha.'}</p>
+      <form id="fs" class="grid" novalidate>${pwField('n-pw', 'Nova senha', 'new-password', 'Pelo menos 6 caracteres.')}<button class="btn ${nova ? 'main' : ''} block" type="submit">Salvar nova senha</button><div class="msg"></div></form></div>
+    <div class="card"><h2>${esc(P.profissional.nome)}</h2><p class="sub">${esc(P.profissional.whatsapp_fmt)}</p>
     <form id="fc" class="grid"><div><label class="f">Nome do estúdio</label><input class="in" id="c-e" value="${esc(P.estudio.nome)}"></div>
     <p class="muted">O link continua o mesmo: ${esc(P.estudio.link)}</p><button class="btn block" type="submit">Salvar nome</button></form></div>
     <div class="card"><h2>Recursos liberados</h2>${P.recursos.map((r) => `<div class="row" style="padding:6px 0">✓ ${esc(nomes[r] || r)}</div>`).join('')}
       <h3 class="mt">Compras</h3>${P.compras.map((c) => `<div class="appt"><div class="main"><b>${esc(c.pacote)}</b><div class="meta">${new Date(c.data).toLocaleDateString('pt-BR')} · ${esc(c.status)}</div></div></div>`).join('')}</div>
     <a class="btn wa block" href="https://wa.me/${esc(CFG.suporte)}" target="_blank" rel="noopener">Suporte no WhatsApp</a>
     <button class="btn block mt" id="sair">Sair</button>`;
+  bindFields(v);
+  if (nova) $('#n-pw').focus();
+  $('#fs', v).addEventListener('submit', async (e) => {
+    e.preventDefault();
+    try { await api('POST', '/api/conta/senha', { senha: $('#n-pw').value }); toast('Senha nova salva ✓'); R.set('/app/painel/conta', true); viewPainel('conta'); }
+    catch (err) { showErr($('#fs .msg'), err); shake($('#csen')); }
+  });
   $('#fc', v).addEventListener('submit', async (e) => { e.preventDefault(); try { await api('PATCH', '/api/pro/estudio', { nome: $('#c-e').value }); toast('Nome salvo'); viewPainel('conta'); } catch (err) { toast(err.message); } });
   $('#sair', v).addEventListener('click', logout);
 }
@@ -1000,6 +1133,11 @@ function nav(path, replace) {
   window.scrollTo(0, 0);
   render();
 }
+// Animação de entrada de cada tela
+new MutationObserver((list) => {
+  if (!list.some((m) => m.target === app)) return;
+  app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter');
+}).observe(app, { childList: true });
 window.addEventListener('popstate', render);
 if (DEMO) {
   window.EE_DEMO.nav = nav;

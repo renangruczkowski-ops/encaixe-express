@@ -1,0 +1,6 @@
+# Caddy cria e renova o certificado HTTPS sozinho.
+# Troque encaixeexpress.com.br pelo seu domínio e copie para /etc/caddy/Caddyfile.
+encaixeexpress.com.br, www.encaixeexpress.com.br {
+	encode gzip
+	reverse_proxy 127.0.0.1:3000
+}
