@@ -7,7 +7,17 @@ Página de vendas e sistema do Encaixe Express. O sistema faz o caminho completo
 - `ui/`: aplicativo (profissional e cliente), feito para celular
 - `test/`: testes da API e teste de ponta a ponta no celular
 
-## Abrir e testar no seu computador (modo simulação)
+## O que o sistema tem
+
+- **Página de vendas** em `/`, com o botão “Entrar”.
+- **Profissional:** ativação da compra, painel (Vaga, Fila, Mensagens), serviços, histórico, Agenda Completa e WhatsApp Automático (adicionais), link do estúdio para as clientes.
+- **Cliente:** cadastro pelo link do estúdio (nome, WhatsApp e senha), pedidos de encaixe, status atualizado sozinho, vários estúdios na mesma conta, exclusão da conta (LGPD).
+- **Painel do dono** em `/admin`: faturamento, compras, estúdios, eventos da Kiwify, link de ativação ou de nova senha para mandar pelo WhatsApp do suporte e acesso de cortesia.
+- **App no celular:** pode ser instalado na tela inicial (Android e iPhone) e abre a última versão salva quando a internet cai.
+- **Privacidade** em `/privacidade`.
+- E-mails com a identidade visual (ativação, nova senha, adicional liberado).
+
+## Rodar no seu computador para testar (modo simulação)
 
 Precisa do [Node.js 22.5 ou mais novo](https://nodejs.org).
 
@@ -27,7 +37,9 @@ Abra http://localhost:3000/dev. Escolha um pacote, toque em “Enviar evento sim
 | `/ativar/<token>` | Link de ativação enviado após a compra aprovada |
 | `/app/painel` | Painel da profissional |
 | `/studio/<nome-do-estudio>` | Link público do estúdio (cadastro e área da cliente) |
-| `/dev` | Ferramentas de simulação (só com `SIMULACAO=1`) |
+| `/admin` | Painel do dono (precisa de `ADMIN_SENHA`) |
+| `/privacidade` | Privacidade e dados |
+| `/dev` | Ferramentas de teste (só existe com `SIMULACAO=1`, nunca em produção) |
 
 Para rodar os testes:
 
@@ -46,7 +58,7 @@ npm run test:celular
 O passo a passo completo, para quem nunca hospedou um sistema, está em **[COMO_HOSPEDAR.md](COMO_HOSPEDAR.md)**. Resumo:
 
 1. Hospede num serviço que rode Node.js 22.5+ (ou Docker) e tenha **disco persistente** para o banco: uma VPS (`deploy/instalar-vps.sh` instala tudo), Render, Railway ou Fly.io (`Dockerfile`). Hospedagem só de sites (PHP/HTML) e o GitHub Pages não rodam o sistema.
-2. Preencha o `.env` (modelo em `.env.example`). Em produção são 5 itens: `BASE_URL`, `APP_SECRET`, `KIWIFY_WEBHOOK_TOKEN`, `RESEND_API_KEY` e `EMAIL_REMETENTE`. O servidor recusa iniciar se faltar algum e diz qual.
+2. Preencha o `.env` (modelo em `.env.example`). Em produção são 5 itens: `BASE_URL`, `APP_SECRET`, `KIWIFY_WEBHOOK_TOKEN`, `RESEND_API_KEY` e `EMAIL_REMETENTE`. O servidor recusa iniciar se faltar algum e diz qual. Para o painel do dono, defina também `ADMIN_SENHA` (o instalador da VPS já gera uma).
 3. Comando de início: `npm start`. Verificação de saúde: `GET /api/saude`.
 4. Backup do banco: `node scripts/backup.js` (o instalador da VPS agenda um por dia).
 

@@ -1,6 +1,7 @@
 'use strict';
 // Sobe o servidor em memória (modo simulação) para os testes.
 process.env.SIMULACAO = '1';
+process.env.ADMIN_SENHA = process.env.ADMIN_SENHA || 'senha-do-dono-teste';
 process.env.KIWIFY_WEBHOOK_TOKEN = process.env.KIWIFY_WEBHOOK_TOKEN || 'token-de-teste';
 const http = require('node:http');
 const crypto = require('node:crypto');

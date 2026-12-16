@@ -1,0 +1,17 @@
+{
+  "name": "Encaixe Express",
+  "short_name": "Encaixe",
+  "description": "Desmarcou? Veja quem cabe na vaga e chame pelo WhatsApp.",
+  "lang": "pt-BR",
+  "start_url": "/app",
+  "scope": "/",
+  "display": "standalone",
+  "orientation": "portrait",
+  "background_color": "#fff8f1",
+  "theme_color": "#5b1530",
+  "icons": [
+    { "src": "/ui/icon-192.png", "sizes": "192x192", "type": "image/png" },
+    { "src": "/ui/icon-512.png", "sizes": "512x512", "type": "image/png" },
+    { "src": "/ui/icon-maskable-512.png", "sizes": "512x512", "type": "image/png", "purpose": "maskable" }
+  ]
+}

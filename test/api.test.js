@@ -473,6 +473,81 @@ describe('Senha: entrar, esqueci e limites', () => {
   });
 });
 
+describe('Painel do dono (/admin)', () => {
+  test('exige a senha e mostra resumo, compras, profissionais e webhooks', async () => {
+    const d = H.device(srv.base);
+    assert.equal((await d.get('/api/admin/resumo')).status, 401);
+    assert.equal((await d.post('/api/admin/entrar', { senha: 'errada' })).status, 401);
+    assert.equal((await d.post('/api/admin/entrar', { senha: 'senha-do-dono-teste' })).status, 200);
+    const r = await d.get('/api/admin/resumo');
+    assert.equal(r.status, 200);
+    assert.ok(r.body.estudios > 0);
+    assert.ok(r.body.faturamento > 0);
+    const c = await d.get('/api/admin/compras?q=flow@example.com');
+    assert.equal(c.body.compras[0].estudio, 'Studio Carla');
+    const p = await d.get('/api/admin/profissionais?q=11966665555');
+    assert.equal(p.body.profissionais[0].name, 'Carla Dias');
+    assert.deepEqual(p.body.profissionais[0].recursos, ['base']);
+    const w = await d.get('/api/admin/webhooks');
+    assert.ok(w.body.eventos.length > 0);
+    // sessão de profissional ou cliente não abre o painel do dono
+    const { pro } = await H.buyAndActivate(srv, { order: 'ORD-ADM', email: 'adm@example.com', nome: 'Bela', whatsapp: '71988880000', estudio: 'Bela Nails' });
+    assert.equal((await pro.get('/api/admin/resumo')).status, 401);
+  });
+  test('compra sem ativar: novo link de ativação para mandar pelo suporte', async () => {
+    const d = H.device(srv.base);
+    await d.post('/api/admin/entrar', { senha: 'senha-do-dono-teste' });
+    await H.kiwifyEvent(srv.base, H.purchasePayload('ORD-SUP', 'agenda', 'suporte@example.com'));
+    const id = (await d.get('/api/admin/compras?q=suporte@example.com')).body.compras[0].id;
+    const old = H.lastActivationToken(srv.db, 'suporte@example.com');
+    const g = await d.post(`/api/admin/compras/${id}/link`);
+    assert.match(g.body.link, /\/ativar\/[A-Za-z0-9_-]+$/);
+    assert.equal((await H.device(srv.base).get('/api/ativacao/' + old)).status, 404); // o link antigo deixa de valer
+    const tok = g.body.link.split('/ativar/')[1];
+    const a = await H.device(srv.base).post('/api/ativacao/' + tok, { nome: 'Sol', whatsapp: '71977770000', estudio: 'Sol Studio', senha: 'sol12345' });
+    assert.equal(a.status, 200);
+    assert.equal((await d.post(`/api/admin/compras/${id}/link`)).status, 409);
+  });
+  test('cortesia libera o pacote sem passar pela Kiwify e não entra no faturamento', async () => {
+    const d = H.device(srv.base);
+    await d.post('/api/admin/entrar', { senha: 'senha-do-dono-teste' });
+    const antes = (await d.get('/api/admin/resumo')).body.faturamento;
+    const c = await d.post('/api/admin/cortesia', { email: 'parceira@example.com', pacote: 'completo', nome: 'Parceira' });
+    assert.ok(c.body.link);
+    const pro = H.device(srv.base);
+    await pro.post('/api/ativacao/' + c.body.link.split('/ativar/')[1], { nome: 'Parceira', whatsapp: '71966660000', estudio: 'Parceira Nails', senha: 'parc1234' });
+    assert.deepEqual((await pro.get('/api/pro/painel')).body.recursos.sort(), ['agenda', 'base', 'whatsapp']);
+    assert.equal((await d.get('/api/admin/resumo')).body.faturamento, antes);
+  });
+  test('link para nova senha da profissional (suporte)', async () => {
+    const d = H.device(srv.base);
+    await d.post('/api/admin/entrar', { senha: 'senha-do-dono-teste' });
+    const id = (await d.get('/api/admin/profissionais?q=Carla')).body.profissionais[0].id;
+    const l = await d.post(`/api/admin/profissionais/${id}/link-senha`);
+    const go = await H.device(srv.base).raw('GET', l.body.link.replace(/^https?:\/\/[^/]+/, ''));
+    assert.equal(go.headers.get('location'), '/app/painel/conta?nova_senha=1');
+  });
+});
+
+describe('LGPD: cliente exclui a conta', () => {
+  test('dados pessoais saem, pedidos abertos são encerrados e ela não entra mais', async () => {
+    const { pro } = await H.buyAndActivate(srv, { order: 'ORD-LGPD', email: 'lgpd@example.com', nome: 'Íris', whatsapp: '81988880000', estudio: 'Íris Nails' });
+    const slug = (await pro.get('/api/pro/painel')).body.estudio.slug;
+    const svc = await addService(pro, 'Manutenção', 60);
+    const c = H.device(srv.base);
+    await H.clientJoin(srv, c, slug, 'Tati', '81922220000', 'tati12');
+    await c.post(`/api/cliente/estudios/${slug}/pedidos`, { servico_id: svc, disponibilidade: [{ dias: [1, 2, 3], inicio: '09:00', fim: '12:00' }] });
+    assert.equal((await c.post('/api/cliente/excluir-conta', { senha: 'errada' })).status, 401);
+    assert.equal((await c.post('/api/cliente/excluir-conta', { senha: 'tati12' })).status, 200);
+    assert.equal(srv.db.one("SELECT COUNT(*) n FROM clients WHERE phone = '5581922220000'").n, 0);
+    assert.equal((await pro.get('/api/pro/lista')).body.pedidos.length, 0);
+    assert.equal((await c.get('/api/cliente/estudios/' + slug)).status, 401);
+    assert.equal((await H.device(srv.base).post('/api/entrar', { whatsapp: '81922220000', senha: 'tati12' })).status, 404);
+    // o mesmo número pode se cadastrar de novo do zero
+    assert.equal((await H.clientJoin(srv, H.device(srv.base), slug, 'Tati', '81922220000', 'nova12')).status, 200);
+  });
+});
+
 describe('Provedores reais (chamadas simuladas com fetch falso)', () => {
   const config = require('../server/lib/config');
   const { makeProviders } = require('../server/lib/providers');
@@ -489,6 +564,12 @@ describe('Provedores reais (chamadas simuladas com fetch falso)', () => {
       assert.equal(calls[0].url, 'https://api.resend.com/emails');
       assert.equal(calls[0].auth, 'Bearer re_x');
       assert.deepEqual(calls[0].body.to, ['a@example.com']);
+      assert.equal(calls[0].body.text, 'Texto');
+      assert.match(calls[0].body.html, /Encaixe Express/);
+      await pv.sendEmail('a@example.com', 'Ativação', 'Oi <b>!\n\nhttps://x.example/ativar/abc', { texto: 'Criar meu estúdio', url: 'https://x.example/ativar/abc' });
+      assert.match(calls[1].body.html, /href="https:\/\/x\.example\/ativar\/abc"[^>]*>Criar meu estúdio</);
+      assert.ok(!calls[1].body.html.includes('<b>!')); // texto escapado
+      calls.splice(0, 1);
       await pv.sendStudioTemplate({ phone_number_id: '555', token_enc: 'enc' }, () => 'tok', '5511999998888', 'encaixe_confirmacao', ['Ju', '17/12', '15h', 'manutenção', 'Studio'], 'prévia');
       assert.match(calls[1].url, /graph\.facebook\.com\/v\d+\.\d+\/555\/messages$/);
       assert.equal(calls[1].auth, 'Bearer tok');

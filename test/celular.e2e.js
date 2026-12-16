@@ -23,7 +23,7 @@ async function main() {
   fs.mkdirSync(SHOTS, { recursive: true });
   const dbFile = path.join(fs.mkdtempSync(path.join(os.tmpdir(), 'ee-')), 'e2e.db');
   const srv = spawn(process.execPath, ['--no-warnings=ExperimentalWarning', 'server/server.js'], {
-    cwd: ROOT, env: { ...process.env, SIMULACAO: '1', PORT: String(PORT), BASE_URL: BASE, DB_FILE: dbFile, KIWIFY_WEBHOOK_TOKEN: 'token-e2e' }, stdio: ['ignore', 'pipe', 'inherit'],
+    cwd: ROOT, env: { ...process.env, SIMULACAO: '1', PORT: String(PORT), BASE_URL: BASE, DB_FILE: dbFile, KIWIFY_WEBHOOK_TOKEN: 'token-e2e', ADMIN_SENHA: 'senha-do-dono-e2e' }, stdio: ['ignore', 'pipe', 'inherit'],
   });
   await new Promise((r) => srv.stdout.on('data', (d) => { if (String(d).includes('rodando')) r(); }));
   const browser = await chromium.launch();
@@ -268,6 +268,33 @@ async function main() {
     await g.page.getByText('Conectar número comercial').waitFor();
     await shot(g.page, '16-whatsapp-automatico');
     step('Pacote R$ 16,88: Agenda e WhatsApp Automático liberados no celular', true);
+
+    // ---------- Painel do dono ----------
+    const dono = await phone();
+    await dono.page.goto(BASE + '/admin');
+    await dono.page.fill('#ad-pw', 'errada');
+    await dono.page.click('#fa button[type=submit]');
+    await dono.page.getByText('Senha incorreta').waitFor();
+    await dono.page.fill('#ad-pw', 'senha-do-dono-e2e');
+    await dono.page.click('#fa button[type=submit]');
+    await dono.page.locator('.kpi.big').waitFor();
+    await dono.page.locator('#lst .q-item').first().waitFor();
+    const fat = await dono.page.textContent('.kpi.big b');
+    await shot(dono.page, '19-painel-do-dono');
+    await noOverflow(dono.page, 'painel do dono');
+    await dono.page.click('.vtab[data-tab=profissionais]');
+    await dono.page.locator('#lst .q-item', { hasText: 'Unhas da Ana' }).waitFor();
+    await dono.page.locator('#lst .q-item', { hasText: 'Unhas da Ana' }).locator('[data-ls]').click();
+    const linkSenha = await dono.page.textContent('.sheet pre.box');
+    step('Painel do dono: senha, faturamento, estúdios e link de suporte', fat.includes('R$') && /\/entrar\/link\//.test(linkSenha), fat.trim());
+    await dono.page.goto(BASE + '/privacidade');
+    await dono.page.getByText('Privacidade e dados').waitFor();
+    step('Página de privacidade (LGPD) no ar', true);
+    await pro.page.goto(BASE + '/app/painel');
+    await pro.page.locator('.short').waitFor();
+    const inst = await pro.page.locator('[data-inst]').count();
+    const man = await (await fetch(BASE + '/ui/manifest.webmanifest')).json();
+    step('App instalável: manifesto e botão "Instalar app" no painel', inst === 1 && man.display === 'standalone' && man.icons.length === 3);
 
     step('Sem erros de JavaScript nas páginas', erros.length === 0, erros.slice(0, 3).join(' | '));
   } catch (e) {

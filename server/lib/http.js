@@ -1,6 +1,7 @@
 'use strict';
 // Pequeno roteador HTTP sem dependências externas.
 const fs = require('node:fs');
+const zlib = require('node:zlib');
 const path = require('node:path');
 const { HttpError } = require('./util');
 
@@ -87,10 +88,20 @@ function serveFile(req, res, baseDir, rel, extraHeaders = {}) {
     fs.createReadStream(file, { start, end }).pipe(res);
     return true;
   }
+  // Texto (HTML, JS, CSS, SVG...) vai comprimido com gzip: carrega bem mais rápido no 4G.
+  if (/text|javascript|svg|json|manifest/.test(type) && /\bgzip\b/.test(req.headers['accept-encoding'] || '') && st.size > 1024) {
+    const key = file + ':' + st.mtimeMs;
+    let gz = GZ.get(key);
+    if (!gz) { gz = zlib.gzipSync(fs.readFileSync(file), { level: 9 }); GZ.set(key, gz); }
+    res.writeHead(200, { ...headers, 'Content-Encoding': 'gzip', Vary: 'Accept-Encoding', 'Content-Length': gz.length });
+    res.end(req.method === 'HEAD' ? undefined : gz);
+    return true;
+  }
   res.writeHead(200, { ...headers, 'Content-Length': st.size });
   if (req.method === 'HEAD') { res.end(); return true; }
   fs.createReadStream(file).pipe(res);
   return true;
 }
+const GZ = new Map();
 
 module.exports = { router, readBody, parseCookies, send, serveFile };

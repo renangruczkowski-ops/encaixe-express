@@ -21,16 +21,10 @@ const STATUS = { pendente: 'Na lista de espera', convidada: 'Convite enviado', c
 const TIMES = (() => { const a = []; for (let m = 6 * 60; m <= 23 * 60; m += 15) a.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`); return a; })();
 const timeOpts = (sel) => TIMES.map((t) => `<option value="${t}" ${t === sel ? 'selected' : ''}>${t}</option>`).join('');
 
-// Modo demonstração (arquivo único, sem servidor): rotas ficam depois do # na URL.
-const DEMO = !!window.EE_DEMO;
-let demoRoute = DEMO ? (window.EE_DEMO.inicio || '/app') : null;
 const R = {
-  path: () => (DEMO ? demoRoute.split('?')[0] : location.pathname),
-  search: () => (DEMO ? '?' + (demoRoute.split('?')[1] || '') : location.search),
-  set: (p, replace) => {
-    if (DEMO) { demoRoute = p; return; }
-    if (replace) history.replaceState(null, '', p); else history.pushState(null, '', p);
-  },
+  path: () => location.pathname,
+  search: () => location.search,
+  set: (p, replace) => { if (replace) history.replaceState(null, '', p); else history.pushState(null, '', p); },
 };
 let CFG = { simulacao: false };
 let ME = { profissional: null, cliente: null };
@@ -158,7 +152,7 @@ function viewEntrada() {
     <button class="choice" data-nav="/app/cliente"><div class="ic">🌸</div><div><b>Sou cliente</b><span>Tenho o link do meu estúdio</span></div><div class="arr">›</div></button>
     <div class="divider"><span>já usa o Encaixe Express?</span></div>
     <button class="btn soft block" data-nav="/app/entrar">🔑 Já tenho cadastro</button>
-    <p class="foot">Suporte: <a href="https://wa.me/${esc(CFG.suporte)}" target="_blank" rel="noopener">WhatsApp</a></p>`;
+    <p class="foot">Suporte: <a href="https://wa.me/${esc(CFG.suporte)}" target="_blank" rel="noopener">WhatsApp</a> · <a href="/privacidade" data-nav="/privacidade">Privacidade</a></p>`;
   bindNav();
 }
 
@@ -324,9 +318,21 @@ function viewMeusEstudios() {
     ${c.estudios.length ? c.estudios.map((s) => `<button class="choice" data-nav="/studio/${esc(s.slug)}"><div class="ic mono-s">${initial(s.nome)}</div><div><b>${esc(s.nome)}</b><span>com ${esc(s.profissional)}</span></div><div class="arr">›</div></button>`).join('')
       : '<div class="card empty"><span class="big">🔗</span>Você ainda não entrou em nenhum estúdio. Abra o link enviado pela sua profissional.</div>'}
     ${linkForm('Entrar em outro estúdio')}
-    <p class="center"><button class="link-btn" id="tsen">Trocar senha</button></p>`;
+    <p class="center"><button class="link-btn" id="tsen">Trocar senha</button> · <button class="link-btn" id="exc" style="color:var(--no)">Excluir minha conta</button></p>
+    <p class="foot"><a href="/privacidade" data-nav="/privacidade">Privacidade e dados</a></p>`;
   $('#sair').addEventListener('click', logout);
   $('#tsen').addEventListener('click', senhaModal);
+  $('#exc').addEventListener('click', () => modal(`<h3 class="serif">Excluir minha conta</h3>
+    <p class="sub">Seu nome e WhatsApp são apagados de todos os estúdios e os pedidos abertos são cancelados. Não dá para desfazer.</p>
+    <form id="fx" class="grid" novalidate>${pwField('x-pw', 'Confirme com a sua senha')}<button class="btn no block" type="submit">Excluir definitivamente</button><div class="msg"></div></form>
+    <button class="btn block mt" data-close>Voltar</button>`, (sh, close) => {
+    bindFields(sh);
+    $('#fx', sh).addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try { await api('POST', '/api/cliente/excluir-conta', { senha: $('#x-pw', sh).value }); close(); await logout(); toast('Sua conta foi excluída.'); }
+      catch (err) { showErr($('#fx .msg', sh), err); }
+    });
+  }));
   bindNav(); bindLinkForm();
 }
 
@@ -410,7 +416,7 @@ async function viewStudio(slug) {
       <p class="pitch">Peça encaixe e seja chamada quando abrir um horário que combine com você.</p>
       ${st.ativo ? '' : '<div class="err">Este estúdio não está recebendo pedidos no momento.</div>'}</div>
     <div class="card glass" id="cad"></div>
-    <p class="foot">Sem e-mail e sem pagamento. Seu WhatsApp só é usado pelo estúdio para te chamar.</p>`;
+    <p class="foot">Sem e-mail e sem pagamento. Seu WhatsApp só é usado pelo estúdio para te chamar. <a href="/privacidade" data-nav="/privacidade">Privacidade</a></p>`;
   bindNav();
   const cad = $('#cad');
   if (st.sessao_cliente) {
@@ -576,6 +582,7 @@ function vhead() {
 function bindHead() {
   $('#hguia').addEventListener('click', showGuide);
   $$('[data-go]').forEach((b) => b.addEventListener('click', () => nav('/app/painel/' + b.dataset.go)));
+  $$('[data-inst]').forEach((b) => b.addEventListener('click', installApp));
   const sair = $('#hsair'); if (sair) sair.addEventListener('click', logout);
 }
 async function showGuide() {
@@ -594,16 +601,30 @@ function showMenu() {
     $('#msair', s).addEventListener('click', () => { close(); logout(); });
   });
 }
+// ---------- App no celular (PWA) ----------
+let installEvt = null;
+const standalone = () => matchMedia('(display-mode: standalone)').matches || navigator.standalone === true;
+window.addEventListener('beforeinstallprompt', (e) => { e.preventDefault(); installEvt = e; });
+if ('serviceWorker' in navigator && location.protocol === 'https:') window.addEventListener('load', () => navigator.serviceWorker.register('/sw.js').catch(() => {}));
+async function installApp() {
+  if (installEvt) { installEvt.prompt(); const r = await installEvt.userChoice.catch(() => ({})); installEvt = null; if (r.outcome === 'accepted') toast('App instalado ✓'); return; }
+  const ios = /iphone|ipad|ipod/i.test(navigator.userAgent);
+  modal(`<h3 class="serif">📲 Instalar no celular</h3><p class="sub">O Encaixe Express vira um ícone na tela inicial e abre como aplicativo.</p>
+    ${ios ? '<div class="guide-step"><i>1</i><p>No Safari, toque em <b>Compartilhar</b> (o quadrado com a seta para cima).</p></div><div class="guide-step"><i>2</i><p>Escolha <b>Adicionar à Tela de Início</b>.</p></div><div class="guide-step"><i>3</i><p>Toque em <b>Adicionar</b>.</p></div>'
+      : '<div class="guide-step"><i>1</i><p>No Chrome, toque nos <b>três pontinhos</b> no canto de cima.</p></div><div class="guide-step"><i>2</i><p>Escolha <b>Instalar app</b> ou <b>Adicionar à tela inicial</b>.</p></div>'}
+    <button class="btn main block mt" data-close>Entendi</button>`);
+}
+
 function shortcuts(active) {
   const lock = (f) => (has(f) ? '' : ' 🔒');
-  return `<div class="short" role="navigation" aria-label="Mais opções">${[['servicos', '💅 Serviços'], ['historico', '🗂️ Histórico'], ['agenda', '🗓️ Agenda' + lock('agenda')], ['whatsapp', '💬 WhatsApp Automático' + lock('whatsapp')], ['conta', '👤 Conta']]
+  return `<div class="short" role="navigation" aria-label="Mais opções">${standalone() ? '' : '<button class="chip inst" data-inst type="button">📲 Instalar app</button>'}${[['servicos', '💅 Serviços'], ['historico', '🗂️ Histórico'], ['agenda', '🗓️ Agenda' + lock('agenda')], ['whatsapp', '💬 WhatsApp Automático' + lock('whatsapp')], ['conta', '👤 Conta']]
     .map(([k, l]) => `<button class="chip ${k === active ? 'on' : ''}" data-go="${k}" type="button">${l}</button>`).join('')}<button class="chip" id="hsair" type="button">↩︎ Sair</button></div>`;
 }
 function shareMsg() {
   return `Oi! Agora você pode pedir encaixe no ${P.estudio.nome} pelo meu link: ${P.estudio.link}\nÉ só entrar com seu nome e WhatsApp e dizer quando pode vir. Se abrir um horário que combine, eu te chamo.`;
 }
 function footer() {
-  return `<p class="vfoot">${has('whatsapp') ? 'Confirmações e lembretes saem pelo seu WhatsApp comercial quando ele está conectado.' : 'O envio pelo WhatsApp é manual: você confere e envia da sua conta.'}<br>Suporte: <a href="https://wa.me/${esc(CFG.suporte)}" target="_blank" rel="noopener">WhatsApp</a></p>`;
+  return `<p class="vfoot">${has('whatsapp') ? 'Confirmações e lembretes saem pelo seu WhatsApp comercial quando ele está conectado.' : 'O envio pelo WhatsApp é manual: você confere e envia da sua conta.'}<br>Suporte: <a href="https://wa.me/${esc(CFG.suporte)}" target="_blank" rel="noopener">WhatsApp</a> · <a href="/privacidade" data-nav="/privacidade">Privacidade</a></p>`;
 }
 
 async function viewPainel(tab = 'vaga') {
@@ -1125,6 +1146,142 @@ async function viewDev() {
   });
 }
 
+
+// =====================================================================
+// PAINEL DO DONO (/admin)
+// =====================================================================
+const brl = (v) => 'R$ ' + Number(v || 0).toFixed(2).replace('.', ',');
+const dtBR = (t) => (t ? new Date(t).toLocaleString('pt-BR', { day: '2-digit', month: '2-digit', hour: '2-digit', minute: '2-digit' }) : '—');
+const ST_COMPRA = { aprovada: ['ok', 'aprovada'], pendente: ['warn', 'pendente'], reembolsada: ['no', 'reembolsada'], chargeback: ['no', 'chargeback'], recusada: ['no', 'recusada'], oferta_desconhecida: ['warn', 'oferta desconhecida'] };
+function linkSheet(titulo, texto, link, phone) {
+  modal(`<h3>${esc(titulo)}</h3><p class="sub">${esc(texto)}</p><pre class="box">${esc(link)}</pre>
+    <button class="btn main block mt" id="cl">📋 Copiar link</button>
+    ${phone !== undefined ? `<a class="btn wa block mt" href="${esc(waLink(phone, 'Oi! Aqui está o seu link do Encaixe Express: ' + link))}" target="_blank" rel="noopener">Mandar no WhatsApp</a>` : ''}
+    <button class="btn block mt" data-close>Fechar</button>`, (s) => {
+    $('#cl', s).addEventListener('click', async (e) => { await copy(link); e.currentTarget.textContent = '✓ Link copiado'; });
+  });
+}
+async function viewAdmin(tab = 'compras') {
+  clearInterval(pollTimer);
+  document.title = 'Painel do dono · Encaixe Express';
+  app.classList.add('wide');
+  let resumo;
+  try { resumo = await api('GET', '/api/admin/resumo'); }
+  catch (e) {
+    if (e.status !== 401) { app.innerHTML = `${topbar()}<div class="card"><h2>Painel do dono</h2><p class="sub">${esc(e.message)}</p></div>`; return; }
+    app.innerHTML = `${topbar()}<div class="auth-head"><div class="auth-ic">🛡️</div><h1 class="serif">Painel do dono</h1><p>Compras, estúdios e suporte.</p></div>
+      <div class="card glass" id="box"><form id="fa" class="grid" novalidate>${pwField('ad-pw', 'Senha do painel')}<button class="btn main block" type="submit">Entrar</button><div class="msg"></div></form></div>`;
+    bindFields(); $('#ad-pw').focus();
+    $('#fa').addEventListener('submit', async (ev) => {
+      ev.preventDefault();
+      try { await api('POST', '/api/admin/entrar', { senha: $('#ad-pw').value }); viewAdmin(); }
+      catch (err) { showErr($('#fa .msg'), err); shake($('#box')); }
+    });
+    return;
+  }
+  const c = resumo.compras;
+  const TABS = [['compras', 'Compras'], ['profissionais', 'Estúdios'], ['cortesia', 'Cortesia'], ['webhooks', 'Kiwify']];
+  const idx = Math.max(0, TABS.findIndex(([k]) => k === tab));
+  app.innerHTML = `<div class="topbar"><a href="/app" data-nav="/app">${LOGO}</a><div class="sp"></div><span class="badge-adm">Painel do dono</span><button class="link-btn" id="asair">Sair</button></div>
+    ${c.oferta_desconhecida ? `<div class="err" style="margin:0 0 12px">⚠️ ${c.oferta_desconhecida} compra(s) com oferta desconhecida: a Kiwify mandou um identificador que o sistema não reconhece. Veja a aba Kiwify e fale com o suporte técnico.</div>` : ''}
+    ${c.sem_ativar ? `<div class="info" style="margin:0 0 12px">${c.sem_ativar} compra(s) aprovada(s) ainda sem estúdio criado. Na aba Compras você pode reenviar o e-mail ou mandar o link pelo WhatsApp.</div>` : ''}
+    <div class="kpis">
+      <div class="kpi big"><span>Faturamento (aprovadas)</span><b>${brl(resumo.faturamento)}</b><small>${c.aprovadas} compras · ${c.hoje} nas últimas 24 h</small></div>
+      <div class="kpi"><span>Estúdios</span><b data-count="${resumo.estudios}">0</b><small>${resumo.estudios_ativos_7d} usaram na semana</small></div>
+      <div class="kpi"><span>Clientes</span><b data-count="${resumo.clientes}">0</b><small>${resumo.pedidos_na_fila} na fila agora</small></div>
+      <div class="kpi"><span>Encaixes</span><b data-count="${resumo.encaixes_confirmados}">0</b><small>${resumo.encaixes_30d} nos últimos 30 dias</small></div>
+      <div class="kpi"><span>Reembolsos</span><b data-count="${c.reembolsadas}">0</b><small>${c.pendentes} pagamentos pendentes</small></div>
+    </div>
+    ${resumo.vendas.length ? `<div class="card"><h3>Vendas por pacote</h3>${resumo.vendas.map((v) => `<div class="vrow"><span>${esc(v.pacote)}</span><b>${v.qtd} · ${brl(v.total)}</b></div>`).join('')}</div>` : ''}
+    <nav class="vtabs t4" id="atabs"><div class="pill" style="transform:translateX(${idx * 100}%)"></div>${TABS.map(([k, l], i) => `<button class="vtab ${i === idx ? 'on' : ''}" data-tab="${k}" type="button">${l}</button>`).join('')}</nav>
+    <div id="view"></div>`;
+  bindNav(); countUp();
+  $('#asair').addEventListener('click', async () => { await api('POST', '/api/admin/sair').catch(() => {}); app.classList.remove('wide'); viewAdmin(); });
+  $$('#atabs .vtab').forEach((b, i) => b.addEventListener('click', () => {
+    $('#atabs .pill').style.transform = `translateX(${i * 100}%)`;
+    $$('#atabs .vtab').forEach((x) => x.classList.toggle('on', x === b));
+    adminTab(b.dataset.tab);
+  }));
+  adminTab(TABS[idx][0]);
+}
+async function adminTab(k) {
+  const v = $('#view');
+  if (k === 'compras' || k === 'profissionais') {
+    v.innerHTML = `<div class="card"><form id="fq" class="row" novalidate><input class="in" id="q" placeholder="${k === 'compras' ? 'Buscar por e-mail, nome, pedido ou estúdio' : 'Buscar por nome, estúdio ou WhatsApp'}" style="flex:1"><button class="btn main" type="submit">Buscar</button></form></div><div id="lst"><div class="spin"></div></div>`;
+    const load = async () => {
+      const q = encodeURIComponent($('#q').value.trim());
+      const lst = $('#lst');
+      if (k === 'compras') {
+        const { compras } = await api('GET', '/api/admin/compras?q=' + q);
+        lst.innerHTML = compras.length ? compras.map((p, i) => { const st = ST_COMPRA[p.status] || ['', p.status]; return `<div class="q-item" style="animation-delay:${i * 30}ms;align-items:flex-start"><div class="av">${initial(p.customer_name || p.email)}</div>
+          <div class="m-main"><b>${esc(p.customer_name || p.email || 'Sem nome')}</b> <span class="pill-st ${st[0]}">${esc(st[1])}</span>
+          <div class="meta">${esc(p.email || '')} · ${esc(p.pacote_nome || '—')}</div>
+          <div class="meta">Pedido ${esc(p.order_id)} · ${dtBR(p.created_at)}</div>
+          <div class="meta">${p.estudio ? `✓ Estúdio <b>${esc(p.estudio)}</b> · ${esc(p.whatsapp_fmt || '')}` : p.status === 'aprovada' ? '⏳ Ainda não criou o estúdio' : ''}</div>
+          ${p.status === 'aprovada' && !p.professional_id ? `<div class="acts"><button class="btn sm main" data-lk="${p.id}">Gerar link de ativação</button><button class="btn sm" data-re="${p.id}">Reenviar e-mail</button></div>` : ''}</div></div>`; }).join('') : '<div class="empty">Nenhuma compra encontrada.</div>';
+        $$('[data-lk]', lst).forEach((b) => b.addEventListener('click', async () => {
+          if (!(await ask('Gerar um link novo? O link enviado antes deixa de valer.'))) return;
+          try { const r = await api('POST', `/api/admin/compras/${b.dataset.lk}/link`); linkSheet('Link de ativação', 'Mande para a compradora. Ela cria o estúdio com nome, WhatsApp e senha. Vale por 30 dias.', r.link, ''); } catch (e) { toast(e.message); }
+        }));
+        $$('[data-re]', lst).forEach((b) => b.addEventListener('click', async () => { try { const r = await api('POST', `/api/admin/compras/${b.dataset.re}/reenviar`); toast(r.mensagem); } catch (e) { toast(e.message); } }));
+      } else {
+        const { profissionais } = await api('GET', '/api/admin/profissionais?q=' + q);
+        const lock = { base: 'Básico', agenda: 'Agenda', whatsapp: 'WhatsApp' };
+        lst.innerHTML = profissionais.length ? profissionais.map((p, i) => `<div class="q-item" style="animation-delay:${i * 30}ms;align-items:flex-start"><div class="av">${initial(p.estudio || p.name)}</div>
+          <div class="m-main"><b>${esc(p.estudio || '—')}</b> ${p.recursos.length ? p.recursos.map((r) => `<span class="pill-st ok">${lock[r] || r}</span>`).join(' ') : '<span class="pill-st no">sem acesso</span>'}
+          <div class="meta">${esc(p.name)} · <a href="${esc(waLink(p.phone, ''))}" target="_blank" rel="noopener">${esc(p.whatsapp_fmt)}</a></div>
+          <div class="meta">${p.servicos} serviços · ${p.clientes} clientes · ${p.encaixes} encaixes · último uso ${dtBR(p.ultimo_uso)}</div>
+          ${p.link ? `<div class="meta"><a href="${esc(p.link)}" target="_blank" rel="noopener">${esc(p.link.replace(/^https?:\/\//, ''))}</a></div>` : ''}
+          <div class="acts"><button class="btn sm" data-ls="${p.id}" data-ph="${esc(p.phone)}">🔑 Link para nova senha</button></div></div></div>`).join('') : '<div class="empty">Nenhum estúdio encontrado.</div>';
+        $$('[data-ls]', lst).forEach((b) => b.addEventListener('click', async () => {
+          try { const r = await api('POST', `/api/admin/profissionais/${b.dataset.ls}/link-senha`); linkSheet('Link para nova senha', 'Ela toca no link, entra no painel e cria uma senha nova. Vale por 30 minutos e funciona uma vez.', r.link, b.dataset.ph); } catch (e) { toast(e.message); }
+        }));
+      }
+    };
+    $('#fq').addEventListener('submit', (e) => { e.preventDefault(); load(); });
+    return load();
+  }
+  if (k === 'cortesia') {
+    v.innerHTML = `<div class="card glass"><h2>Liberar acesso sem a Kiwify</h2><p class="sub">Para parceiras, sorteios ou vendas fora da Kiwify. Não entra no faturamento. A pessoa recebe o e-mail de ativação e você também pode mandar o link pelo WhatsApp.</p>
+      <form id="fc" class="grid" novalidate>${txtField('co-nome', 'Nome', 'Ex.: Ana Souza', '', 'off', '🙂')}${txtField('co-em', 'E-mail', 'nome@email.com', '', 'off', '✉️')}
+      <div><label class="f" for="co-p">Pacote</label><select class="in" id="co-p"><option value="base">Encaixe Express</option><option value="agenda">+ Agenda Completa</option><option value="whatsapp">+ WhatsApp Automático</option><option value="completo">Completo</option></select></div>
+      <button class="btn main block" type="submit">Liberar acesso</button><div class="msg"></div></form></div>`;
+    $('#fc').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      try {
+        const r = await api('POST', '/api/admin/cortesia', { nome: $('#co-nome').value, email: $('#co-em').value, pacote: $('#co-p').value });
+        if (r.link) linkSheet('Acesso liberado ✓', 'Também enviamos o link por e-mail.', r.link, ''); else toast('Liberado: ' + r.acao);
+        $('#fc').reset();
+      } catch (err) { showErr($('#fc .msg'), err); }
+    });
+    return;
+  }
+  const { eventos } = await api('GET', '/api/admin/webhooks');
+  v.innerHTML = `<div class="card"><h2>Eventos recebidos da Kiwify</h2><p class="sub">Cada compra, Pix, reembolso etc. que a Kiwify mandou. Se aparecer “oferta desconhecida”, o produto ou a oferta não está mapeado.</p>
+    ${eventos.length ? eventos.map((e) => `<div class="vrow"><span><b>${esc(e.order_id)}</b><br><small class="muted">${dtBR(e.received_at)} · ${esc(e.status)}</small></span><span class="pill-st ${/desconhecida|ignorado/.test(e.result || '') ? 'warn' : 'ok'}">${esc(e.result || '—')}</span></div>`).join('') : '<div class="empty">Nenhum evento ainda. Use “Testar webhook” na Kiwify.</div>'}</div>`;
+}
+
+// =====================================================================
+// PRIVACIDADE
+// =====================================================================
+function viewPrivacidade() {
+  document.title = 'Privacidade · Encaixe Express';
+  app.innerHTML = `${topbar({ back: '/app' })}<div class="card legal"><h1 class="serif">Privacidade e dados</h1>
+    <p class="muted">Como o Encaixe Express trata os dados pessoais, de acordo com a LGPD (Lei 13.709/2018).</p>
+    <h3>Quais dados guardamos</h3>
+    <p><b>Profissional:</b> nome, WhatsApp, nome do estúdio, e-mail da compra, serviços e encaixes. <b>Cliente:</b> nome, WhatsApp, os pedidos de encaixe e os dias e horários em que pode ir. As senhas ficam guardadas de forma cifrada: ninguém consegue lê-las.</p>
+    <h3>Para que usamos</h3>
+    <p>Só para o funcionamento do sistema: mostrar a fila de espera ao estúdio, encontrar quem cabe numa vaga, permitir que o estúdio chame a cliente pelo WhatsApp e confirmar o encaixe. Não vendemos nem compartilhamos dados com terceiros para propaganda.</p>
+    <h3>Quem vê</h3>
+    <p>Cada estúdio vê só as próprias clientes e pedidos. A cliente vê só os próprios pedidos. Pagamentos são processados pela Kiwify e os e-mails saem pelo Resend; se o estúdio contratar o WhatsApp Automático, as mensagens saem pela conta comercial dele na Meta.</p>
+    <h3>Por quanto tempo</h3>
+    <p>Enquanto a conta existir. A cliente pode excluir a conta a qualquer momento em “Meus estúdios → Excluir minha conta”: o nome e o WhatsApp são apagados e os pedidos abertos são encerrados. A profissional pode pedir a exclusão pelo suporte.</p>
+    <h3>Seus direitos</h3>
+    <p>Você pode pedir acesso, correção ou exclusão dos seus dados pelo WhatsApp do suporte: <a href="https://wa.me/${esc(CFG.suporte)}" target="_blank" rel="noopener">falar com o suporte</a>.</p>
+    <p class="muted mt">Cookies: usamos apenas o cookie que mantém você conectada. Não há cookies de propaganda.</p></div>`;
+  bindNav();
+}
+
 // =====================================================================
 // ROTEADOR
 // =====================================================================
@@ -1139,23 +1296,11 @@ new MutationObserver((list) => {
   app.classList.remove('enter'); void app.offsetWidth; app.classList.add('enter');
 }).observe(app, { childList: true });
 window.addEventListener('popstate', render);
-if (DEMO) {
-  window.EE_DEMO.nav = nav;
-  // Links para o próprio sistema viram rotas internas; links para a página de vendas abrem a página publicada.
-  document.addEventListener('click', (e) => {
-    const a = e.target.closest('a[href]');
-    if (!a || a.dataset.nav) return;
-    const href = a.getAttribute('href');
-    const base = (CFG.base_url || '').replace(/\/$/, '');
-    if (base && href.startsWith(base + '/')) { e.preventDefault(); nav(href.slice(base.length)); return; }
-    if (href === '/' || href.startsWith('/#')) { a.setAttribute('href', window.EE_DEMO.paginaVendas); a.target = '_blank'; return; }
-    if (href.startsWith('/')) { e.preventDefault(); nav(href); }
-  }, true);
-}
 $('#modal').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#modal').classList.remove('on'); });
 
 async function render() {
   $('#modal').classList.remove('on');
+  app.classList.remove('wide');
   const p = R.path().replace(/\/+$/, '') || '/app';
   let m;
   if (p === '/app') return viewEntrada();
@@ -1167,6 +1312,8 @@ async function render() {
   if ((m = p.match(/^\/ativar\/([^/]+)$/))) return viewAtivar(m[1]);
   if ((m = p.match(/^\/studio\/([a-z0-9-]+)/i))) return viewStudio(m[1].toLowerCase());
   if (p === '/dev') return viewDev();
+  if (p === '/admin') return viewAdmin();
+  if (p === '/privacidade') return viewPrivacidade();
   return viewEntrada();
 }
 

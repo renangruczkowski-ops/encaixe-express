@@ -5,6 +5,7 @@ Este pacote tem tudo junto no mesmo endereço:
 - **`/`**: a página de vendas (com o botão “Entrar” no topo)
 - **`/app`**: o sistema (profissional e cliente)
 - **`/studio/nome-do-estudio`**: o link que cada profissional manda para as clientes
+- **`/admin`**: o **seu painel de dono** (vendas, estúdios, suporte e cortesias)
 
 > **Importante:** o sistema precisa de um servidor que rode **Node.js** e guarde o banco num **disco que não se apaga**. Hospedagem comum de site (só HTML/PHP, como a hospedagem compartilhada de painel cPanel) e o GitHub Pages **não rodam** o sistema. Use uma **VPS** (caminho A) ou um serviço com **Docker + disco** (caminho B).
 
@@ -75,6 +76,7 @@ Funciona em qualquer VPS com **Ubuntu 22.04/24.04** ou **Debian 12** (Hostinger 
 
    Deve aparecer “active (running)”. Se aparecer “Configuração de produção incompleta”, a mensagem diz qual item falta no `.env`.
 8. Abra `https://seudominio.com.br` no celular. Pronto.
+9. **Seu painel de dono:** `https://seudominio.com.br/admin`. A senha aparece no fim da instalação (e fica em `ADMIN_SENHA` no `.env`).
 
 **Comandos úteis na VPS**
 
@@ -108,6 +110,8 @@ O pacote tem um `Dockerfile` pronto.
    | `KIWIFY_WEBHOOK_TOKEN` | token do webhook da Kiwify |
    | `RESEND_API_KEY` | chave do Resend |
    | `EMAIL_REMETENTE` | `Encaixe Express <acesso@seudominio.com.br>` |
+
+   | `ADMIN_SENHA` | senha do seu painel em `/admin` (12+ caracteres) |
 
    `DB_FILE=/data/encaixe.db`, `TRUST_PROXY=1` e `PORT=3000` já vêm no Dockerfile.
 5. Verificação de saúde (health check): `/api/saude`.
@@ -143,6 +147,18 @@ O pacote tem um `Dockerfile` pronto.
   - profissional recebe um link no e-mail da compra;
   - cliente pede à profissional, que toca em ⋯ na Fila → “Código para nova senha” e manda o código pelo WhatsApp.
 
+## Seu painel de dono (`/admin`)
+
+- **Resumo:** faturamento das compras aprovadas, estúdios, clientes, encaixes, reembolsos.
+- **Compras:** busque pelo e-mail ou nome. Quem comprou e não achou o e-mail: “Gerar link de ativação” e mande pelo WhatsApp, ou “Reenviar e-mail”.
+- **Estúdios:** cada profissional com os pacotes liberados e o uso. Esqueceu a senha e não tem acesso ao e-mail: “Link para nova senha” e mande pelo WhatsApp.
+- **Cortesia:** libera qualquer pacote para um e-mail (parcerias, sorteios). Não entra no faturamento.
+- **Kiwify:** cada evento recebido. Se aparecer “oferta desconhecida”, a Kiwify mandou um identificador que o sistema não reconhece.
+
+## App no celular
+
+Na primeira vez que a profissional abre o painel no celular aparece o botão **“📲 Instalar app”**. No Android instala direto; no iPhone mostra o passo a passo (Compartilhar → Adicionar à Tela de Início). O ícone abre o sistema em tela cheia, como um aplicativo.
+
 ## Checklist final
 
 - [ ] `https://seudominio.com.br` abre a página de vendas com cadeado (HTTPS)
@@ -150,4 +166,5 @@ O pacote tem um `Dockerfile` pronto.
 - [ ] “Testar webhook” da Kiwify aparece no log
 - [ ] Compra de teste → e-mail chegou → estúdio criado
 - [ ] Link do estúdio aberto em outro celular → cliente cadastrada → pedido aparece na Fila
+- [ ] `https://seudominio.com.br/admin` abre com a sua senha
 - [ ] Backup diário em `/opt/encaixe-express/data/backups/` (VPS) ou disco com backup no serviço (Docker)

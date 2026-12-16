@@ -7,10 +7,10 @@ const config = require('./config');
 const { now, randomToken, sha256, safeEqual, normPhone } = require('./util');
 
 const PACOTES = {
-  base: { nome: 'Encaixe Express', recursos: ['base'] },
-  agenda: { nome: 'Encaixe Express + Agenda Completa', recursos: ['base', 'agenda'] },
-  whatsapp: { nome: 'Encaixe Express + WhatsApp Automático', recursos: ['base', 'whatsapp'] },
-  completo: { nome: 'Encaixe Express + Agenda Completa + WhatsApp Automático', recursos: ['base', 'agenda', 'whatsapp'] },
+  base: { nome: 'Encaixe Express', recursos: ['base'], preco: 12.90 },
+  agenda: { nome: 'Encaixe Express + Agenda Completa', recursos: ['base', 'agenda'], preco: 14.89 },
+  whatsapp: { nome: 'Encaixe Express + WhatsApp Automático', recursos: ['base', 'whatsapp'], preco: 14.89 },
+  completo: { nome: 'Encaixe Express + Agenda Completa + WhatsApp Automático', recursos: ['base', 'agenda', 'whatsapp'], preco: 16.88 },
 };
 
 // Assinatura: a Kiwify envia ?signature=<HMAC do corpo bruto com o token do webhook>.
@@ -86,14 +86,15 @@ function makeKiwify(db, providers) {
       `Olá${purchase.customer_name ? ', ' + String(purchase.customer_name).split(' ')[0] : ''}!\n\n` +
       `Seu pagamento foi aprovado (${pac ? pac.nome : 'Encaixe Express'}).\n` +
       `Abra o link abaixo para criar o seu estúdio e entrar no painel:\n\n${link}\n\n` +
-      `O link é pessoal e vale por ${config.ATIVACAO_VALIDADE_DIAS} dias. Se você já tem cadastro, ele adiciona o recurso ao seu perfil.\n` +
-      `Suporte pelo WhatsApp: https://wa.me/${config.SUPORTE_WHATSAPP}`);
+      `O link é pessoal e vale por ${config.ATIVACAO_VALIDADE_DIAS} dias. Se você já tem cadastro, ele adiciona o recurso ao seu perfil.`,
+      { texto: 'Criar meu estúdio', url: link });
   }
 
   async function sendAddonEmail(purchase) {
     const pac = PACOTES[purchase.pacote];
     await providers.sendEmail(purchase.email, 'Recurso liberado no seu Encaixe Express',
-      `Seu pagamento foi aprovado (${pac.nome}) e o recurso já está no seu painel: ${config.BASE_URL}/app/entrar`);
+      `Seu pagamento foi aprovado (${pac.nome}) e o recurso já está no seu painel.\n\n${config.BASE_URL}/app/entrar`,
+      { texto: 'Abrir meu painel', url: `${config.BASE_URL}/app/entrar` });
   }
 
   // Processa um evento. Idempotente: o mesmo pedido + status é aplicado uma única vez.
@@ -153,7 +154,7 @@ function makeKiwify(db, providers) {
         else await sendAddonEmail(emailToSend.purchase);
       } catch (e) { console.error('Falha ao enviar e-mail:', e.message); }
     }
-    return { ok: true, acao, pacote };
+    return { ok: true, acao, pacote, link: emailToSend && emailToSend.link };
   }
 
   // Pedido de reenvio pela tela "Ativar minha compra" (informando o e-mail da compra).
@@ -166,12 +167,12 @@ function makeKiwify(db, providers) {
     if (linked && !pend.length) {
       const link = makeLoginLink(linked.professional_id);
       await providers.sendEmail(email, 'Crie uma nova senha no Encaixe Express',
-        `Toque no link para entrar no seu painel e criar uma nova senha (vale por 30 minutos):\n\n${link}\n\n` +
-        `Se não foi você que pediu, é só ignorar este e-mail.`);
+        `Toque no botão para entrar no seu painel e criar uma nova senha. Ele vale por 30 minutos.\n\n${link}\n\n` +
+        `Se não foi você que pediu, é só ignorar este e-mail.`, { texto: 'Criar nova senha', url: link });
     }
   }
 
-  return { handleEvent, issueActivation, resendByEmail };
+  return { handleEvent, issueActivation, resendByEmail, sendActivationEmail };
 }
 
 module.exports = { makeKiwify, verifySignature, parsePayload, PACOTES };

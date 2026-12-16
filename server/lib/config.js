@@ -64,6 +64,9 @@ const config = {
   TRUST_PROXY: env('TRUST_PROXY', '0') === '1',
 
   SUPORTE_WHATSAPP: env('SUPORTE_WHATSAPP', '5547999275123'),
+
+  // Senha do painel do dono em /admin (12+ caracteres). Vazio = painel desligado.
+  ADMIN_SENHA: env('ADMIN_SENHA', ''),
 };
 
 config.COOKIE_SECURE = config.BASE_URL.startsWith('https://');

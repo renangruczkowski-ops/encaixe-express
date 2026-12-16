@@ -282,8 +282,10 @@ function createApp({ db, fetch: fetchFn } = {}) {
       const pur = db.one('SELECT email FROM purchases WHERE professional_id = ? AND email IS NOT NULL ORDER BY id DESC LIMIT 1', pro.id);
       if (pur) {
         limit('esqueci-tel:' + phone, 3, 3600000);
+        const link = makeLoginLink(pro.id);
         await providers.sendEmail(pur.email, 'Crie uma nova senha no Encaixe Express',
-          `Toque no link para entrar no seu painel e criar uma nova senha (vale por 30 minutos):\n\n${makeLoginLink(pro.id)}\n\nSe não foi você que pediu, é só ignorar este e-mail.`);
+          `Toque no botão para entrar no seu painel e criar uma nova senha. Ele vale por 30 minutos.\n\n${link}\n\nSe não foi você que pediu, é só ignorar este e-mail.`,
+          { texto: 'Criar nova senha', url: link });
         return { ok: true, tipo: 'email', email: U.maskEmail(pur.email) };
       }
     }
@@ -421,7 +423,7 @@ function createApp({ db, fetch: fetchFn } = {}) {
     if (!verifySignature(ctx.raw, ctx.query.get('signature'), config.KIWIFY_WEBHOOK_TOKEN)) throw new HttpError(401, 'assinatura inválida');
     let payload;
     try { payload = JSON.parse(ctx.raw.toString('utf8')); } catch { throw new HttpError(400, 'JSON inválido'); }
-    const out = await kiwify.handleEvent(payload, ctx.raw.toString('utf8'));
+    const { link, ...out } = await kiwify.handleEvent(payload, ctx.raw.toString('utf8'));
     if (!config.SIMULACAO) console.log(`Kiwify: pedido ${String(payload.order_id || '?').slice(0, 40)} → ${out.duplicado ? 'evento repetido' : out.acao || 'ok'}${out.pacote ? ' (' + out.pacote + ')' : ''}`);
     return out;
   });
@@ -504,6 +506,22 @@ function createApp({ db, fetch: fetchFn } = {}) {
     const ins = db.run('INSERT INTO requests (studio_id, client_id, service_id, availability, note, status, origem, created_at, updated_at) VALUES (?,?,?,?,?,?,?,?,?)',
       st.id, c.id, svc.id, JSON.stringify(av.value), str(ctx.body.observacao, 200), 'pendente', 'cliente', t, t);
     return { ok: true, id: Number(ins.lastInsertRowid) };
+  });
+
+  // LGPD: a cliente apaga os dados pessoais. Os pedidos abertos são encerrados; o histórico do estúdio fica sem nome e sem WhatsApp.
+  r.post('/api/cliente/excluir-conta', (ctx) => {
+    const c = requireClient(ctx);
+    limit('excluir:' + c.id, 5, 15 * 60000);
+    if (!U.verifyPassword(ctx.body.senha, c.password_hash)) throw new HttpError(401, 'Senha incorreta.');
+    db.tx(() => {
+      db.run("UPDATE requests SET status = 'encerrado', closed_reason = 'A cliente excluiu a conta', updated_at = ? WHERE client_id = ? AND status IN ('pendente','convidada')", now(), c.id);
+      db.run("UPDATE requests SET note = NULL WHERE client_id = ?", c.id);
+      db.run("UPDATE clients SET name = 'Cliente removida', phone = ?, password_hash = NULL, verified_at = NULL WHERE id = ?", 'x' + c.id + '-' + U.randomToken(4), c.id);
+      db.run('DELETE FROM memberships WHERE client_id = ?', c.id);
+      db.run('UPDATE sessions SET client_id = NULL WHERE client_id = ?', c.id);
+      db.run("DELETE FROM otp_codes WHERE phone = ?", c.phone);
+    });
+    return { ok: true };
   });
 
   r.post('/api/cliente/pedidos/:id/cancelar', (ctx) => {
@@ -888,12 +906,126 @@ function createApp({ db, fetch: fetchFn } = {}) {
   }
 
   // =====================================================================
+  // PAINEL DO DONO (/admin): compras, profissionais, webhooks e suporte
+  // =====================================================================
+  const ADMIN_COOKIE = 'ee_a';
+  const adminOn = () => config.ADMIN_SENHA.length >= 12;
+  function requireAdmin(ctx) {
+    if (!adminOn()) throw new HttpError(404, 'Painel do dono desligado. Defina ADMIN_SENHA no .env.');
+    const tok = parseCookies(ctx.req.headers.cookie)[ADMIN_COOKIE];
+    if (!tok || !db.one('SELECT 1 FROM admin_sessions WHERE token_hash = ? AND expires_at > ?', U.sha256(tok), now())) throw new HttpError(401, 'Entre com a senha do painel.');
+  }
+  const adminCookie = (token, maxAge) => `${ADMIN_COOKIE}=${token}; Path=/; HttpOnly; SameSite=Strict; Max-Age=${maxAge}${config.COOKIE_SECURE ? '; Secure' : ''}`;
+  r.post('/api/admin/entrar', (ctx) => {
+    if (!adminOn()) throw new HttpError(404, 'Painel do dono desligado. Defina ADMIN_SENHA no .env.');
+    limit('admin-ip:' + ctx.ip, 8, 15 * 60000);
+    if (!U.safeEqual(U.sha256(String(ctx.body.senha || '')), U.sha256(config.ADMIN_SENHA))) throw new HttpError(401, 'Senha incorreta.');
+    const token = U.randomToken(32);
+    db.run('INSERT INTO admin_sessions (token_hash, expires_at) VALUES (?,?)', U.sha256(token), now() + 12 * 3600000);
+    ctx.setCookie = adminCookie(token, 12 * 3600);
+    return { ok: true };
+  });
+  r.post('/api/admin/sair', (ctx) => {
+    const tok = parseCookies(ctx.req.headers.cookie)[ADMIN_COOKIE];
+    if (tok) db.run('DELETE FROM admin_sessions WHERE token_hash = ?', U.sha256(tok));
+    ctx.setCookie = adminCookie('', 0);
+    return { ok: true };
+  });
+  r.get('/api/admin/resumo', (ctx) => {
+    requireAdmin(ctx);
+    const n = (sql, ...a) => db.one(sql, ...a).n;
+    const vendas = db.all("SELECT pacote, COUNT(*) AS qtd FROM purchases WHERE status = 'aprovada' AND order_id NOT LIKE 'CORTESIA-%' GROUP BY pacote");
+    const dia = 86400000;
+    return {
+      estudios: n('SELECT COUNT(*) n FROM studios'),
+      estudios_ativos_7d: n("SELECT COUNT(DISTINCT studio_id) n FROM requests WHERE updated_at > ?", now() - 7 * dia),
+      clientes: n("SELECT COUNT(*) n FROM clients WHERE phone NOT LIKE 'x%'"),
+      pedidos_na_fila: n("SELECT COUNT(*) n FROM requests WHERE status IN ('pendente','convidada')"),
+      encaixes_confirmados: n("SELECT COUNT(*) n FROM requests WHERE status = 'confirmado'"),
+      encaixes_30d: n("SELECT COUNT(*) n FROM requests WHERE status = 'confirmado' AND updated_at > ?", now() - 30 * dia),
+      compras: {
+        aprovadas: n("SELECT COUNT(*) n FROM purchases WHERE status = 'aprovada'"),
+        pendentes: n("SELECT COUNT(*) n FROM purchases WHERE status = 'pendente'"),
+        reembolsadas: n("SELECT COUNT(*) n FROM purchases WHERE status IN ('reembolsada','chargeback')"),
+        sem_ativar: n("SELECT COUNT(*) n FROM purchases WHERE status = 'aprovada' AND professional_id IS NULL"),
+        oferta_desconhecida: n("SELECT COUNT(*) n FROM purchases WHERE status = 'oferta_desconhecida'"),
+        hoje: n("SELECT COUNT(*) n FROM purchases WHERE status = 'aprovada' AND created_at > ?", now() - dia),
+      },
+      vendas: vendas.map((v) => ({ pacote: PACOTES[v.pacote] ? PACOTES[v.pacote].nome : v.pacote, qtd: v.qtd, total: Math.round(v.qtd * ((PACOTES[v.pacote] || {}).preco || 0) * 100) / 100 })),
+      faturamento: Math.round(vendas.reduce((a, v) => a + v.qtd * ((PACOTES[v.pacote] || {}).preco || 0), 0) * 100) / 100,
+    };
+  });
+  r.get('/api/admin/compras', (ctx) => {
+    requireAdmin(ctx);
+    const q = '%' + str(ctx.query.get('q'), 80).toLowerCase() + '%';
+    return { compras: db.all(`SELECT p.id, p.order_id, p.pacote, p.email, p.customer_name, p.status, p.created_at, p.activated_at, p.professional_id,
+        st.name AS estudio, st.slug, pr.phone AS whatsapp
+      FROM purchases p LEFT JOIN professionals pr ON pr.id = p.professional_id LEFT JOIN studios st ON st.professional_id = p.professional_id
+      WHERE lower(COALESCE(p.email,'')) LIKE ? OR lower(COALESCE(p.customer_name,'')) LIKE ? OR lower(p.order_id) LIKE ? OR lower(COALESCE(st.name,'')) LIKE ?
+      ORDER BY p.id DESC LIMIT 100`, q, q, q, q).map((p) => ({ ...p, pacote_nome: PACOTES[p.pacote] ? PACOTES[p.pacote].nome : p.pacote, whatsapp_fmt: p.whatsapp ? U.fmtPhone(p.whatsapp) : null })) };
+  });
+  // Gera um link de ativação novo (o anterior deixa de valer) para mandar pelo WhatsApp do suporte.
+  r.post('/api/admin/compras/:id/link', (ctx) => {
+    requireAdmin(ctx);
+    const p = db.one('SELECT * FROM purchases WHERE id = ?', Number(ctx.params.id));
+    if (!p) throw new HttpError(404, 'Compra não encontrada.');
+    if (p.status !== 'aprovada') throw new HttpError(409, 'Só compras aprovadas têm link de ativação.');
+    if (p.professional_id) throw new HttpError(409, 'Esta compra já está ligada a um estúdio. Use “Link para nova senha” na profissional.');
+    return { ok: true, link: kiwify.issueActivation(p.id) };
+  });
+  r.post('/api/admin/compras/:id/reenviar', async (ctx) => {
+    requireAdmin(ctx);
+    const p = db.one('SELECT * FROM purchases WHERE id = ?', Number(ctx.params.id));
+    if (!p || !p.email) throw new HttpError(404, 'Compra sem e-mail.');
+    await kiwify.resendByEmail(p.email, makeLoginLink);
+    return { ok: true, mensagem: 'E-mail reenviado para ' + p.email };
+  });
+  // Acesso de cortesia (ou compra feita fora da Kiwify): cria a compra e devolve o link de ativação.
+  r.post('/api/admin/cortesia', async (ctx) => {
+    requireAdmin(ctx);
+    const email = str(ctx.body.email, 120).toLowerCase();
+    if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) throw new HttpError(400, 'Informe um e-mail válido.');
+    const pacote = PACOTES[ctx.body.pacote] ? ctx.body.pacote : null;
+    if (!pacote) throw new HttpError(400, 'Escolha o pacote.');
+    const code = Object.keys(config.OFERTAS).find((k) => config.OFERTAS[k] === pacote);
+    const payload = { order_id: 'CORTESIA-' + U.randomToken(6), order_status: 'paid', webhook_event_type: 'order_approved', checkout_link: code,
+      Customer: { email, full_name: str(ctx.body.nome, 80) } };
+    const out = await kiwify.handleEvent(payload, JSON.stringify(payload));
+    return { ok: true, acao: out.acao, link: out.link || null };
+  });
+  r.get('/api/admin/profissionais', (ctx) => {
+    requireAdmin(ctx);
+    const q = '%' + str(ctx.query.get('q'), 80).toLowerCase() + '%';
+    const digits = String(ctx.query.get('q') || '').replace(/\D/g, '');
+    const rows = db.all(`SELECT pr.id, pr.name, pr.phone, pr.created_at, st.name AS estudio, st.slug,
+        (SELECT COUNT(*) FROM services s WHERE s.studio_id = st.id AND s.active = 1) AS servicos,
+        (SELECT COUNT(*) FROM memberships m WHERE m.studio_id = st.id) AS clientes,
+        (SELECT COUNT(*) FROM requests r WHERE r.studio_id = st.id AND r.status = 'confirmado') AS encaixes,
+        (SELECT MAX(r.updated_at) FROM requests r WHERE r.studio_id = st.id) AS ultimo_uso
+      FROM professionals pr LEFT JOIN studios st ON st.professional_id = pr.id
+      WHERE lower(pr.name) LIKE ? OR lower(COALESCE(st.name,'')) LIKE ? OR (? <> '' AND pr.phone LIKE '%' || ? || '%')
+      ORDER BY pr.id DESC LIMIT 100`, q, q, digits, digits);
+    return { profissionais: rows.map((p) => ({ ...p, whatsapp_fmt: U.fmtPhone(p.phone), link: p.slug ? `${config.BASE_URL}/studio/${p.slug}` : null, recursos: [...recursos(p.id)] })) };
+  });
+  r.post('/api/admin/profissionais/:id/link-senha', (ctx) => {
+    requireAdmin(ctx);
+    const p = db.one('SELECT id FROM professionals WHERE id = ?', Number(ctx.params.id));
+    if (!p) throw new HttpError(404, 'Profissional não encontrada.');
+    return { ok: true, link: makeLoginLink(p.id), validade: '30 minutos' };
+  });
+  r.get('/api/admin/webhooks', (ctx) => {
+    requireAdmin(ctx);
+    return { eventos: db.all('SELECT id, order_id, status, result, received_at FROM webhook_events ORDER BY id DESC LIMIT 60') };
+  });
+
+  // =====================================================================
   // HTTP
   // =====================================================================
   const UI_DIR = path.join(config.ROOT, 'ui');
-  const SPA = /^\/(app(\/.*)?|ativar\/[^/]+|studio\/[^/]+(\/.*)?|dev)$/;
+  const SPA = /^\/(app(\/.*)?|ativar\/[^/]+|studio\/[^/]+(\/.*)?|dev|admin|privacidade)$/;
   const CSP = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; font-src 'self' https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-ancestors 'none'; base-uri 'none'; form-action 'self'";
-  const SEC = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY' };
+  const SEC = { 'X-Content-Type-Options': 'nosniff', 'Referrer-Policy': 'same-origin', 'X-Frame-Options': 'DENY',
+    ...(config.COOKIE_SECURE ? { 'Strict-Transport-Security': 'max-age=15552000' } : {}) };
 
   async function handle(req, res) {
     const url = new URL(req.url, 'http://x');
@@ -933,8 +1065,10 @@ function createApp({ db, fetch: fetchFn } = {}) {
         if (p === '/dev' && !config.SIMULACAO) return send(res, 404, 'Não encontrado');
         return serveFile(req, res, UI_DIR, 'index.html', { ...SEC, 'Content-Security-Policy': CSP, 'Cache-Control': 'no-cache' });
       }
+      if (p === '/sw.js') return serveFile(req, res, UI_DIR, 'sw.js', { 'Cache-Control': 'no-cache' }) || send(res, 404, 'Não encontrado');
       if (p.startsWith('/ui/') && serveFile(req, res, UI_DIR, p.slice(4), { 'Cache-Control': 'no-cache' })) return;
-      if (p === '/' || p === '/index.html') return serveFile(req, res, config.ROOT, 'index.html', { 'Cache-Control': 'no-cache' });
+      if (p === '/' || p === '/index.html') return serveFile(req, res, config.ROOT, 'index.html', { ...SEC, 'Cache-Control': 'no-cache' });
+      if (p === '/robots.txt') return send(res, 200, 'User-agent: *\nAllow: /$\nDisallow: /app\nDisallow: /studio/\nDisallow: /ativar/\nDisallow: /admin\nDisallow: /api/\n', { 'Content-Type': 'text/plain; charset=utf-8' });
       if (p.startsWith('/assets/') && serveFile(req, res, path.join(config.ROOT, 'assets'), p.slice(8), { 'Cache-Control': 'public, max-age=3600' })) return;
       return send(res, 404, 'Não encontrado');
     } catch (e) {

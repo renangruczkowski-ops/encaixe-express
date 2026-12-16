@@ -30,7 +30,8 @@ cp -r package.json index.html server ui assets scripts deploy "$DESTINO/"
 if [ ! -f "$DESTINO/.env" ]; then
   cp .env.example "$DESTINO/.env"
   SEGREDO=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
-  sed -i "s|^APP_SECRET=.*|APP_SECRET=$SEGREDO|; s|^BASE_URL=.*|BASE_URL=https://$DOMINIO|; s|^DB_FILE=.*|DB_FILE=$DESTINO/data/encaixe.db|; s|^EMAIL_REMETENTE=.*|EMAIL_REMETENTE=Encaixe Express <acesso@$DOMINIO>|" "$DESTINO/.env"
+  ADMIN=$(node -e "console.log(require('crypto').randomBytes(12).toString('base64url'))")
+  sed -i "s|^APP_SECRET=.*|APP_SECRET=$SEGREDO|; s|^BASE_URL=.*|BASE_URL=https://$DOMINIO|; s|^DB_FILE=.*|DB_FILE=$DESTINO/data/encaixe.db|; s|^EMAIL_REMETENTE=.*|EMAIL_REMETENTE=Encaixe Express <acesso@$DOMINIO>|; s|^ADMIN_SENHA=.*|ADMIN_SENHA=$ADMIN|" "$DESTINO/.env"
 fi
 chown -R encaixe:encaixe "$DESTINO"
 chmod 600 "$DESTINO/.env"
@@ -54,4 +55,7 @@ echo
 echo "Quase pronto! Falta preencher 2 itens em $DESTINO/.env:"
 echo "  KIWIFY_WEBHOOK_TOKEN e RESEND_API_KEY"
 echo "(o remetente dos e-mails ficou acesso@$DOMINIO: verifique esse domínio no Resend)"
+echo
+echo "Painel do dono: https://$DOMINIO/admin"
+echo "Senha do painel: $(grep '^ADMIN_SENHA=' "$DESTINO/.env" | cut -d= -f2-)   (guarde; dá para trocar no .env)"
 echo "Depois rode:  systemctl restart encaixe-express && systemctl status encaixe-express"

@@ -363,3 +363,30 @@ details[open].others summary::before{content:"－ "}
 .topbar a:hover .logo{transform:scale(1.04)}
 @media (max-width:380px){.splash h1{font-size:29px}.steps3{grid-template-columns:1fr}}
 @media (prefers-reduced-motion:reduce){.confetti{display:none}.sparks{display:none}}
+
+/* ===== Painel do dono, privacidade e app instalável ===== */
+.wrap.wide{max-width:920px}
+.badge-adm{font-size:12px;font-weight:800;color:var(--vinho);background:var(--rose-3);border:1px solid var(--rose-2);border-radius:999px;padding:5px 10px}
+.kpis{display:grid;grid-template-columns:repeat(2,1fr);gap:10px;margin-bottom:14px}
+.kpi{background:#fff;border:1px solid var(--linha);border-radius:18px;padding:14px;box-shadow:var(--sh2);transition:transform .3s var(--spring)}
+.kpi:hover{transform:translateY(-3px)}
+.kpi span{display:block;font-size:12px;font-weight:700;color:var(--cinza);text-transform:uppercase;letter-spacing:.03em}
+.kpi b{display:block;font-size:26px;color:var(--vinho);margin:4px 0 2px;font-variant-numeric:tabular-nums}
+.kpi small{font-size:12px;color:var(--cinza)}
+.kpi.big{grid-column:1/-1;color:#fff;border:0;background:linear-gradient(135deg,#5b1530,#8d2c52,#5b1530);background-size:250% 250%;animation:gradmove 14s ease infinite}
+.kpi.big span,.kpi.big small{color:rgba(255,255,255,.8)}
+.kpi.big b{color:#fff;font-size:32px}
+@media (min-width:760px){.kpis{grid-template-columns:2fr repeat(4,1fr)}.kpi.big{grid-column:auto}}
+.vrow{display:flex;justify-content:space-between;align-items:center;gap:10px;padding:10px 0;border-bottom:1px solid var(--linha);font-size:14px}
+.vrow:last-child{border-bottom:0}
+.pill-st{display:inline-block;font-size:11px;font-weight:800;border-radius:999px;padding:3px 8px;vertical-align:2px;white-space:nowrap}
+.pill-st.ok{background:var(--ok-bg);color:var(--ok)}
+.pill-st.warn{background:var(--warn-bg);color:var(--warn)}
+.pill-st.no{background:var(--no-bg);color:var(--no)}
+.vtabs.t4{grid-template-columns:repeat(4,1fr)}
+.vtabs.t4 .pill{width:calc((100% - 10px)/4)}
+.q-item .acts{display:flex;gap:6px;flex-wrap:wrap;margin-top:8px}
+.legal h1{font-size:26px;color:var(--vinho);margin-bottom:6px}
+.legal h3{margin-top:18px;color:var(--vinho)}
+.legal p{font-size:14.5px;line-height:1.6;color:#4b343b;margin-top:6px}
+.chip.inst{background:linear-gradient(135deg,var(--vinho-2),var(--vinho));color:#fff;border-color:var(--vinho)}
