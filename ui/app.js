@@ -21,6 +21,17 @@ const STATUS = { pendente: 'Na lista de espera', convidada: 'Convite enviado', c
 const TIMES = (() => { const a = []; for (let m = 6 * 60; m <= 23 * 60; m += 15) a.push(`${String(Math.floor(m / 60)).padStart(2, '0')}:${String(m % 60).padStart(2, '0')}`); return a; })();
 const timeOpts = (sel) => TIMES.map((t) => `<option value="${t}" ${t === sel ? 'selected' : ''}>${t}</option>`).join('');
 
+// Modo demonstração (arquivo único, sem servidor): rotas ficam depois do # na URL.
+const DEMO = !!window.EE_DEMO;
+let demoRoute = DEMO ? (window.EE_DEMO.inicio || '/app') : null;
+const R = {
+  path: () => (DEMO ? demoRoute.split('?')[0] : location.pathname),
+  search: () => (DEMO ? '?' + (demoRoute.split('?')[1] || '') : location.search),
+  set: (p, replace) => {
+    if (DEMO) { demoRoute = p; return; }
+    if (replace) history.replaceState(null, '', p); else history.pushState(null, '', p);
+  },
+};
 let CFG = { simulacao: false };
 let ME = { profissional: null, cliente: null };
 let pollTimer = null;
@@ -47,6 +58,15 @@ function modal(html, onMount) {
   $$('[data-close]', s).forEach((b) => b.addEventListener('click', close));
   if (onMount) onMount(s, close);
   return close;
+}
+// Pergunta de confirmação dentro da página (o confirm() do navegador é bloqueado em alguns visualizadores)
+function ask(text) {
+  return new Promise((resolve) => {
+    modal(`<h3>${esc(text)}</h3><div class="row mt"><button class="btn" data-n>Voltar</button><button class="btn main" data-y>Confirmar</button></div>`, (s, close) => {
+      $('[data-y]', s).addEventListener('click', () => { close(); resolve(true); });
+      $('[data-n]', s).addEventListener('click', () => { close(); resolve(false); });
+    });
+  });
 }
 function showErr(el, e) { el.innerHTML = `<div class="err">${esc(e.message || e)}</div>`; }
 async function copy(text) {
@@ -156,7 +176,7 @@ function viewEntrar() {
 
 function viewProGate() {
   if (ME.profissional) return nav('/app/painel', true);
-  const expirado = new URLSearchParams(location.search).get('link') === 'expirado';
+  const expirado = new URLSearchParams(R.search()).get('link') === 'expirado';
   app.innerHTML = `${topbar({ back: '/app' })}
     <h1 class="serif" style="font-size:26px;margin:4px 2px 12px;color:var(--vinho)">Área da profissional</h1>
     ${expirado ? '<div class="err" style="margin:0 0 12px">Esse link de entrada expirou ou já foi usado. Entre com o WhatsApp ou peça outro link.</div>' : ''}
@@ -385,7 +405,7 @@ async function viewClientArea(slug) {
   bindNav();
   $('#sair').addEventListener('click', logout);
   const bindCancel = () => $$('[data-cancel]').forEach((b) => b.addEventListener('click', async () => {
-    if (!confirm('Cancelar este pedido de encaixe?')) return;
+    if (!(await ask('Cancelar este pedido de encaixe?'))) return;
     try { await api('POST', `/api/cliente/pedidos/${b.dataset.cancel}/cancelar`); toast('Pedido cancelado'); viewClientArea(slug); } catch (e) { toast(e.message); }
   }));
   bindCancel();
@@ -411,7 +431,7 @@ async function viewClientArea(slug) {
   });
   // Atualização do status
   pollTimer = setInterval(async () => {
-    if (!location.pathname.startsWith('/studio/')) return clearInterval(pollTimer);
+    if (!R.path().startsWith('/studio/')) return clearInterval(pollTimer);
     try {
       const n = await api('GET', `/api/cliente/estudios/${encodeURIComponent(slug)}`);
       const mp = $('#mp');
@@ -442,7 +462,7 @@ async function viewPainel(tab = 'inicio') {
       <a class="btn wa block" href="https://wa.me/${esc(CFG.suporte)}" target="_blank" rel="noopener">Falar com o suporte</a></div>`;
     $('#sair').addEventListener('click', logout); return;
   }
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(R.search());
   app.innerHTML = `${topbar({ right: `<span class="muted" style="font-weight:600">${esc(first(P.profissional.nome))}</span>` })}
     ${q.get('bem-vinda') ? `<div class="info" style="margin:0 0 12px">Estúdio criado! Cadastre seus serviços e compartilhe o seu link.</div>` : ''}
     ${q.get('compra') ? `<div class="info" style="margin:0 0 12px">Compra adicionada ao seu estúdio.</div>` : ''}
@@ -455,7 +475,7 @@ async function viewPainel(tab = 'inicio') {
   await (views[tab] || tabInicio)(v);
   if (tab === 'inicio' || tab === 'lista') {
     pollTimer = setInterval(async () => {
-      if (!location.pathname.startsWith('/app/painel')) return clearInterval(pollTimer);
+      if (!R.path().startsWith('/app/painel')) return clearInterval(pollTimer);
       try { const n = await api('GET', '/api/pro/painel'); if (n.contagem && n.contagem.pendentes !== P.contagem.pendentes) { toast('Novo pedido na lista de espera'); viewPainel(tab); } } catch (_) { /* offline */ }
     }, 20000);
   }
@@ -482,8 +502,8 @@ function reqItem(p, i, actions = true) {
     </div></div>`;
 }
 function bindReqActions(v, reload) {
-  $$('[data-enc]', v).forEach((b) => b.addEventListener('click', async () => { if (!confirm('Encerrar este pedido? Ele vai para o histórico.')) return; try { await api('POST', `/api/pro/pedidos/${b.dataset.enc}/encerrar`, {}); toast('Pedido encerrado'); reload(); } catch (e) { toast(e.message); } }));
-  $$('[data-rec]', v).forEach((b) => b.addEventListener('click', async () => { if (!confirm('Recusar este pedido? A cliente verá que foi recusado.')) return; try { await api('POST', `/api/pro/pedidos/${b.dataset.rec}/recusar`, {}); toast('Pedido recusado'); reload(); } catch (e) { toast(e.message); } }));
+  $$('[data-enc]', v).forEach((b) => b.addEventListener('click', async () => { if (!(await ask('Encerrar este pedido? Ele vai para o histórico.'))) return; try { await api('POST', `/api/pro/pedidos/${b.dataset.enc}/encerrar`, {}); toast('Pedido encerrado'); reload(); } catch (e) { toast(e.message); } }));
+  $$('[data-rec]', v).forEach((b) => b.addEventListener('click', async () => { if (!(await ask('Recusar este pedido? A cliente verá que foi recusado.'))) return; try { await api('POST', `/api/pro/pedidos/${b.dataset.rec}/recusar`, {}); toast('Pedido recusado'); reload(); } catch (e) { toast(e.message); } }));
 }
 
 async function tabInicio(v) {
@@ -525,7 +545,7 @@ async function tabLista(v) {
 // ---------- Encontrar encaixe ----------
 async function tabEncaixe(v) {
   if (!MSGS) MSGS = await api('GET', '/api/pro/mensagens');
-  const q = new URLSearchParams(location.search);
+  const q = new URLSearchParams(R.search());
   const pre = { data: q.get('data') || todayISO(), inicio: q.get('inicio') || '15:00', fim: q.get('fim') || '16:30' };
   v.innerHTML = `<div class="card"><h2>Encontrar encaixe</h2><p class="sub">Informe a data e o intervalo da vaga que abriu.</p>
     <form id="fv" class="grid" novalidate>
@@ -559,7 +579,7 @@ const tplText = (id) => MSGS.mensagens.find((m) => m.id === id).m;
 
 function showFits(r) {
   const res = $('#res'), vaga = r.vaga;
-  history.replaceState(null, '', '/app/painel/encaixe?vaga=' + vaga.id);
+  R.set('/app/painel/encaixe?vaga=' + vaga.id, true);
   if (vaga.status !== 'aberta') {
     res.innerHTML = `<div class="card"><h2>Vaga ${vaga.status === 'preenchida' ? 'preenchida ✓' : 'cancelada'}</h2>${r.confirmado ? reqItem(r.confirmado, 0, false) : ''}<button class="btn block mt" id="nova">Nova busca</button></div>`;
     $('#nova').addEventListener('click', () => nav('/app/painel/encaixe')); return;
@@ -572,7 +592,7 @@ function showFits(r) {
       <span class="tag">✓ Sugestão: ${fmtHora(f.sugestao)}–${fmtHora(f.fim)}</span>${f.convidada_nesta_vaga ? ' <span class="st convidada">Convite enviado</span>' : ''}</div><span style="font-size:22px;color:var(--vinho)">›</span></button><div class="cmp" id="cmp-${i}"></div>`).join('')
       : '<div class="card empty"><span class="big">🗓️</span>Nenhuma cliente da lista está disponível nesse intervalo com um serviço que caiba inteiro.</div>'}
     <button class="btn block sm mt" id="cancv">Cancelar esta vaga</button>`;
-  $('#cancv').addEventListener('click', async () => { if (!confirm('Cancelar esta vaga?')) return; try { await api('POST', `/api/pro/vagas/${vaga.id}/cancelar`, {}); toast('Vaga cancelada'); nav('/app/painel/encaixe'); } catch (e) { toast(e.message); } });
+  $('#cancv').addEventListener('click', async () => { if (!(await ask('Cancelar esta vaga?'))) return; try { await api('POST', `/api/pro/vagas/${vaga.id}/cancelar`, {}); toast('Vaga cancelada'); nav('/app/painel/encaixe'); } catch (e) { toast(e.message); } });
   $$('.match', res).forEach((b) => b.addEventListener('click', () => {
     $$('.match', res).forEach((x) => x.classList.toggle('sel', x === b));
     $$('.cmp', res).forEach((c) => { c.innerHTML = ''; });
@@ -602,7 +622,7 @@ function composer(box, f, vaga) {
   $('#bcp', box).addEventListener('click', async () => { await copy(ta.value); registra('copia'); toast('Texto copiado ✓ Convite registrado'); });
   $('#bprazo', box).addEventListener('click', () => { ta.value = ta.value.trim() + '\n\n' + fillMsg(tplText('prazo'), p, vaga, f.sugestao); sync(); });
   $('#bnp', box).addEventListener('click', async () => { try { await api('POST', `/api/pro/pedidos/${p.id}/nao-pode`, { vaga_id: vaga.id }); toast('Ela continua na lista. Chame a próxima.'); refreshSlot(vaga.id); } catch (e) { showErr($('.msg', box), e); } });
-  $('#benc', box).addEventListener('click', async () => { if (!confirm('Encerrar o pedido de ' + p.cliente.nome + '?')) return; try { await api('POST', `/api/pro/pedidos/${p.id}/encerrar`, {}); toast('Pedido encerrado'); refreshSlot(vaga.id); } catch (e) { showErr($('.msg', box), e); } });
+  $('#benc', box).addEventListener('click', async () => { if (!(await ask('Encerrar o pedido de ' + p.cliente.nome + '?'))) return; try { await api('POST', `/api/pro/pedidos/${p.id}/encerrar`, {}); toast('Pedido encerrado'); refreshSlot(vaga.id); } catch (e) { showErr($('.msg', box), e); } });
   $('#bconf', box).addEventListener('click', async (e) => {
     busy(e.target, true, 'Confirmando…');
     try {
@@ -642,7 +662,7 @@ async function tabServicos(v) {
     try { await api('POST', '/api/pro/servicos', { nome: $('#s-nome').value, duracao: +$('#s-dur').value }); toast('Serviço adicionado'); viewPainel('servicos'); }
     catch (err) { showErr($('#fs .msg'), err); }
   });
-  $$('[data-del]', v).forEach((b) => b.addEventListener('click', async () => { if (!confirm('Remover este serviço? Pedidos já feitos continuam na lista.')) return; await api('DELETE', '/api/pro/servicos/' + b.dataset.del); viewPainel('servicos'); }));
+  $$('[data-del]', v).forEach((b) => b.addEventListener('click', async () => { if (!(await ask('Remover este serviço? Pedidos já feitos continuam na lista.'))) return; await api('DELETE', '/api/pro/servicos/' + b.dataset.del); viewPainel('servicos'); }));
   $$('[data-ed]', v).forEach((b) => b.addEventListener('click', () => modal(`<h3>Editar serviço</h3><form class="grid mt" id="fe2">
       <div><label class="f">Procedimento</label><input class="in" id="e-n" value="${esc(b.dataset.n)}"></div>
       <div><label class="f">Duração (min)</label><input class="in" id="e-d" type="number" inputmode="numeric" value="${esc(b.dataset.d)}"></div>
@@ -706,7 +726,7 @@ async function tabAgenda(v) {
     });
   }));
   $$('[data-can]', v).forEach((b) => b.addEventListener('click', async () => {
-    if (!confirm('Cancelar este atendimento?')) return;
+    if (!(await ask('Cancelar este atendimento?'))) return;
     try {
       const r = await api('POST', `/api/pro/agenda/${b.dataset.can}/cancelar`, {});
       modal(`<h3>Atendimento cancelado</h3><p class="sub">Abriu uma vaga em ${dateBR(r.vaga.data)}, ${fmtHora(r.vaga.inicio)}–${fmtHora(r.vaga.fim)}. Quer ver quem da lista cabe nela?</p>
@@ -769,7 +789,7 @@ async function tabWhatsapp(v) {
     try { await api('POST', '/api/pro/whatsapp/conectar', { numero: $('#w-n').value, phone_number_id: $('#w-id').value, token: $('#w-tk').value, template_confirmacao: $('#w-tc').value, template_lembrete: $('#w-tl').value }); toast('WhatsApp conectado'); tabWhatsapp(v); }
     catch (err) { showErr($('#fw .msg'), err); }
   });
-  const desc = $('#desc', v); if (desc) desc.addEventListener('click', async () => { if (!confirm('Desconectar o número?')) return; await api('POST', '/api/pro/whatsapp/desconectar', {}); tabWhatsapp(v); });
+  const desc = $('#desc', v); if (desc) desc.addEventListener('click', async () => { if (!(await ask('Desconectar o número?'))) return; await api('POST', '/api/pro/whatsapp/desconectar', {}); tabWhatsapp(v); });
   $('#w-h', v).addEventListener('change', async (e) => { try { await api('PATCH', '/api/pro/estudio', { lembrete_horas: +e.target.value }); toast('Lembrete ajustado'); } catch (err) { toast(err.message); } });
 }
 
@@ -823,16 +843,29 @@ async function viewDev() {
 // ROTEADOR
 // =====================================================================
 function nav(path, replace) {
-  if (replace) history.replaceState(null, '', path); else history.pushState(null, '', path);
+  R.set(path, replace);
   window.scrollTo(0, 0);
   render();
 }
 window.addEventListener('popstate', render);
+if (DEMO) {
+  window.EE_DEMO.nav = nav;
+  // Links para o próprio sistema viram rotas internas; links para a página de vendas abrem a página publicada.
+  document.addEventListener('click', (e) => {
+    const a = e.target.closest('a[href]');
+    if (!a || a.dataset.nav) return;
+    const href = a.getAttribute('href');
+    const base = (CFG.base_url || '').replace(/\/$/, '');
+    if (base && href.startsWith(base + '/')) { e.preventDefault(); nav(href.slice(base.length)); return; }
+    if (href === '/' || href.startsWith('/#')) { a.setAttribute('href', window.EE_DEMO.paginaVendas); a.target = '_blank'; return; }
+    if (href.startsWith('/')) { e.preventDefault(); nav(href); }
+  }, true);
+}
 $('#modal').addEventListener('keydown', (e) => { if (e.key === 'Escape') $('#modal').classList.remove('on'); });
 
 async function render() {
   $('#modal').classList.remove('on');
-  const p = location.pathname.replace(/\/+$/, '') || '/app';
+  const p = R.path().replace(/\/+$/, '') || '/app';
   let m;
   if (p === '/app') return viewEntrada();
   if (p === '/app/entrar') return viewEntrar();
