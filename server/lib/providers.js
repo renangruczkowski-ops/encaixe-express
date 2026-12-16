@@ -29,8 +29,8 @@ ${body}${btn}
 function makeProviders(db, opts = {}) {
   const fetchFn = opts.fetch || globalThis.fetch;
 
-  function log(channel, recipient, subject, body, provider, status) {
-    db.run('INSERT INTO outbox (channel, recipient, subject, body, provider, status, created_at) VALUES (?,?,?,?,?,?,?)',
+  async function log(channel, recipient, subject, body, provider, status) {
+    await db.run('INSERT INTO outbox (channel, recipient, subject, body, provider, status, created_at) VALUES (?,?,?,?,?,?,?)',
       channel, recipient, subject || null, body, provider, status, now());
   }
 
@@ -54,11 +54,11 @@ function makeProviders(db, opts = {}) {
         headers: { Authorization: `Bearer ${config.RESEND_API_KEY}`, 'Content-Type': 'application/json' },
         body: JSON.stringify({ from: config.EMAIL_REMETENTE, to: [to], subject, text, html: emailHtml(subject, text, botao) }),
       });
-      log('email', to, subject, text, 'resend', r.ok ? 'enviado' : 'erro ' + r.status);
+      await log('email', to, subject, text, 'resend', r.ok ? 'enviado' : 'erro ' + r.status);
       if (!r.ok) throw new Error('Resend recusou o e-mail (' + r.status + ')');
       return;
     }
-    log('email', to, subject, text, 'simulacao', 'simulado');
+    await log('email', to, subject, text, 'simulacao', 'simulado');
   }
 
   // ---------- WhatsApp Automático (número comercial do estúdio) ----------
@@ -68,10 +68,10 @@ function makeProviders(db, opts = {}) {
       await graphTemplate(conn.phone_number_id, decryptFn(conn.token_enc), to, template, config.WA_TEMPLATE_IDIOMA, [
         { type: 'body', parameters: params.map((t) => ({ type: 'text', text: String(t) })) },
       ]);
-      log('whatsapp', to, template, previewText, 'whatsapp_cloud', 'enviado');
+      await log('whatsapp', to, template, previewText, 'whatsapp_cloud', 'enviado');
       return;
     }
-    log('whatsapp', to, template, previewText, 'simulacao', 'simulado');
+    await log('whatsapp', to, template, previewText, 'simulacao', 'simulado');
   }
 
   return { sendEmail, sendStudioTemplate, log };

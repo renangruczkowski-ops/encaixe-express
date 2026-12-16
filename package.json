@@ -3,11 +3,16 @@
   "version": "1.0.0",
   "private": true,
   "description": "Encaixe Express: lista de espera e encaixes para estúdios de unhas",
-  "engines": { "node": ">=22.5" },
+  "engines": {
+    "node": ">=22.5"
+  },
   "scripts": {
     "start": "node --no-warnings=ExperimentalWarning server/server.js",
     "simulacao": "SIMULACAO=1 DB_FILE=data/simulacao.db node --no-warnings=ExperimentalWarning server/server.js",
     "test": "node --no-warnings=ExperimentalWarning --test test/api.test.js",
     "test:celular": "node --no-warnings=ExperimentalWarning test/celular.e2e.js"
+  },
+  "dependencies": {
+    "postgres": "^3.4.11"
   }
 }

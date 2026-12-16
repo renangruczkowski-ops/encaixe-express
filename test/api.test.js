@@ -47,8 +47,8 @@ describe('1. Compra aprovada → ativação → cadastro → painel com link', (
   test('pagamento pendente não libera acesso nem link', async () => {
     const r = await H.kiwifyEvent(srv.base, H.purchasePayload('ORD-PEND', 'base', 'pend@example.com', 'waiting_payment', 'pix_created'));
     assert.equal(r.status, 200);
-    assert.equal(H.lastActivationToken(srv.db, 'pend@example.com'), null);
-    assert.equal(srv.db.one("SELECT status FROM purchases WHERE order_id = 'ORD-PEND'").status, 'pendente');
+    assert.equal((await H.lastActivationToken(srv.db, 'pend@example.com')), null);
+    assert.equal((await srv.db.one("SELECT status FROM purchases WHERE order_id = 'ORD-PEND'")).status, 'pendente');
   });
 
   test('pendente → aprovada libera o link; evento repetido não duplica', async () => {
@@ -56,8 +56,8 @@ describe('1. Compra aprovada → ativação → cadastro → painel com link', (
     assert.equal(ok.body.acao, 'link de ativação emitido');
     const dup = await H.kiwifyEvent(srv.base, H.purchasePayload('ORD-PEND', 'base', 'pend@example.com'));
     assert.equal(dup.body.duplicado, true);
-    assert.equal(srv.db.one("SELECT COUNT(*) n FROM purchases WHERE order_id = 'ORD-PEND'").n, 1);
-    assert.equal(srv.db.one("SELECT COUNT(*) n FROM outbox WHERE recipient = 'pend@example.com' AND channel = 'email'").n, 1);
+    assert.equal((await srv.db.one("SELECT COUNT(*) n FROM purchases WHERE order_id = 'ORD-PEND'")).n, 1);
+    assert.equal((await srv.db.one("SELECT COUNT(*) n FROM outbox WHERE recipient = 'pend@example.com' AND channel = 'email'")).n, 1);
   });
 
   test('ativação cria perfil + estúdio e abre o painel com o link público', async () => {
@@ -69,11 +69,11 @@ describe('1. Compra aprovada → ativação → cadastro → painel com link', (
     assert.equal(p.body.profissional.nome, 'Ana Souza');
     assert.deepEqual(p.body.recursos, ['base']);
     // o e-mail da compra é diferente do WhatsApp do cadastro
-    assert.equal(srv.db.one("SELECT phone FROM professionals WHERE name = 'Ana Souza'").phone, '5511988881111');
+    assert.equal((await srv.db.one("SELECT phone FROM professionals WHERE name = 'Ana Souza'")).phone, '5511988881111');
     // reutilizar o link não cria outro cadastro
     const again = await H.device(srv.base).post('/api/ativacao/' + token, { nome: 'Outra', whatsapp: '11977776666', estudio: 'Outro', senha: 'senha123' });
     assert.equal(again.status, 409);
-    assert.equal(srv.db.one('SELECT COUNT(*) n FROM professionals').n, 1);
+    assert.equal((await srv.db.one('SELECT COUNT(*) n FROM professionals')).n, 1);
   });
 
   test('dois estúdios com o mesmo nome recebem endereços diferentes', async () => {
@@ -93,14 +93,14 @@ describe('1. Compra aprovada → ativação → cadastro → painel com link', (
 
   test('reenvio do link pelo e-mail da compra', async () => {
     await H.kiwifyEvent(srv.base, H.purchasePayload('ORD-REENVIO', 'base', 'reenvio@example.com'));
-    const before = srv.db.one("SELECT COUNT(*) n FROM outbox WHERE recipient = 'reenvio@example.com'").n;
+    const before = (await srv.db.one("SELECT COUNT(*) n FROM outbox WHERE recipient = 'reenvio@example.com'")).n;
     const r = await H.device(srv.base).post('/api/acesso-por-email', { email: 'reenvio@example.com' });
     assert.equal(r.status, 200);
-    assert.equal(srv.db.one("SELECT COUNT(*) n FROM outbox WHERE recipient = 'reenvio@example.com'").n, before + 1);
+    assert.equal((await srv.db.one("SELECT COUNT(*) n FROM outbox WHERE recipient = 'reenvio@example.com'")).n, before + 1);
     // e-mail sem compra: mesma resposta, nenhum envio
     const n = await H.device(srv.base).post('/api/acesso-por-email', { email: 'ninguem@example.com' });
     assert.equal(n.status, 200);
-    assert.equal(srv.db.one("SELECT COUNT(*) n FROM outbox WHERE recipient = 'ninguem@example.com'").n, 0);
+    assert.equal((await srv.db.one("SELECT COUNT(*) n FROM outbox WHERE recipient = 'ninguem@example.com'")).n, 0);
   });
 });
 
@@ -130,7 +130,7 @@ describe('2–4. Cliente pelo link, pedidos, encaixe e confirmação', () => {
     const area = await bia.get('/api/cliente/estudios/' + slugAna);
     assert.equal(area.body.estudio.nome, 'Studio Carla');
     assert.equal(area.body.servicos.length, 2);
-    assert.equal(srv.db.one("SELECT password_hash h FROM clients WHERE phone = '5511944441111'").h.startsWith('s1$'), true); // senha nunca em texto
+    assert.equal((await srv.db.one("SELECT password_hash h FROM clients WHERE phone = '5511944441111'")).h.startsWith('s1$'), true); // senha nunca em texto
     // alguém com o WhatsApp dela e senha errada não entra
     const x = H.device(srv.base);
     const sem = await x.post(`/api/estudios/${slugAna}/cliente`, { nome: 'Outra', whatsapp: '11944441111' });
@@ -168,7 +168,7 @@ describe('2–4. Cliente pelo link, pedidos, encaixe e confirmação', () => {
     assert.equal(j.status, 200);
     const eu2 = await novo.get('/api/eu');
     assert.deepEqual(eu2.body.cliente.estudios.map((s) => s.slug).sort(), [slugAna, slugBeto].sort());
-    assert.equal(srv.db.one("SELECT COUNT(*) n FROM clients WHERE phone = '5511944441111'").n, 1);
+    assert.equal((await srv.db.one("SELECT COUNT(*) n FROM clients WHERE phone = '5511944441111'")).n, 1);
     // no segundo estúdio ela não vê os pedidos do primeiro
     assert.equal((await novo.get('/api/cliente/estudios/' + slugBeto)).body.pedidos.length, 0);
   });
@@ -218,9 +218,9 @@ describe('2–4. Cliente pelo link, pedidos, encaixe e confirmação', () => {
       ana2.post(`/api/pro/pedidos/${ids[1]}/confirmar`, { vaga_id: slot }),
     ]);
     assert.deepEqual([r1.status, r2.status].sort(), [200, 409]);
-    assert.equal(srv.db.one("SELECT COUNT(*) n FROM requests WHERE slot_id = ? AND status = 'confirmado'", slot).n, 1);
+    assert.equal((await srv.db.one("SELECT COUNT(*) n FROM requests WHERE slot_id = ? AND status = 'confirmado'", slot)).n, 1);
     const perdeu = r1.status === 409 ? ids[0] : ids[1];
-    assert.equal(srv.db.one('SELECT status FROM requests WHERE id = ?', perdeu).status, 'pendente');
+    assert.equal((await srv.db.one('SELECT status FROM requests WHERE id = ?', perdeu)).status, 'pendente');
   });
 
   test('não pode dessa vez, recusar e encerrar → histórico', async () => {
@@ -299,7 +299,7 @@ describe('6. O que cada pacote libera (validado no servidor)', () => {
     const con = await pro.post('/api/pro/whatsapp/conectar', { numero: '(48) 3333-0000', phone_number_id: '109876543210', token: 'EAAG-token-de-teste-com-mais-de-20-caracteres' });
     assert.equal(con.status, 200);
     // o token fica cifrado no banco
-    const stored = srv.db.one('SELECT token_enc FROM wa_connections').token_enc;
+    const stored = (await srv.db.one('SELECT token_enc FROM wa_connections')).token_enc;
     assert.ok(!stored.includes('EAAG'));
     const svc = await addService(pro, 'Esmaltação', 30);
     const amanha = U.addDays(U.todayLocal(), 1);
@@ -309,7 +309,7 @@ describe('6. O que cada pacote libera (validado no servidor)', () => {
     const slot = (await pro.post('/api/pro/vagas', { data: amanha, inicio: '10:00', fim: '11:00' })).body.vaga.id;
     const c = await pro.post(`/api/pro/pedidos/${reqId}/confirmar`, { vaga_id: slot });
     assert.equal(c.body.whatsapp_automatico.enviado, true);
-    const msg = srv.db.one("SELECT * FROM outbox WHERE channel = 'whatsapp' AND recipient = '5548988887777' ORDER BY id DESC");
+    const msg = await srv.db.one("SELECT * FROM outbox WHERE channel = 'whatsapp' AND recipient = '5548988887777' ORDER BY id DESC");
     assert.match(msg.body, /confirmado/);
     // lembrete dentro da janela de 24h, enviado uma única vez
     const enviados1 = await srv.app.runReminders(U.localToEpoch(amanha, 10 * 60) - 3600000);
@@ -345,13 +345,13 @@ describe('6. O que cada pacote libera (validado no servidor)', () => {
     const ev = await H.kiwifyEvent(srv.base, H.purchasePayload('ORD-UP2', 'agenda', 'upgrade@example.com'));
     assert.equal(ev.body.acao, 'vinculada ao perfil existente');
     assert.deepEqual((await pro.get('/api/pro/painel')).body.recursos.sort(), ['agenda', 'base']);
-    assert.equal(srv.db.one("SELECT COUNT(*) n FROM professionals WHERE phone = '5548999990004'").n, 1);
+    assert.equal((await srv.db.one("SELECT COUNT(*) n FROM professionals WHERE phone = '5548999990004'")).n, 1);
   });
 
   test('adicional comprado com outro e-mail: ativação com o WhatsApp já cadastrado pede a senha e vincula ao perfil existente', async () => {
     const { pro } = await H.buyAndActivate(srv, { order: 'ORD-UP3', pacote: 'base', email: 'eli1@example.com', nome: 'Eli', whatsapp: '48999990005', estudio: 'Eli Nails' });
     await H.kiwifyEvent(srv.base, H.purchasePayload('ORD-UP4', 'whatsapp', 'eli.outro@example.com'));
-    const token = H.lastActivationToken(srv.db, 'eli.outro@example.com');
+    const token = (await H.lastActivationToken(srv.db, 'eli.outro@example.com'));
     const d = H.device(srv.base);
     const r1 = await d.post('/api/ativacao/' + token, { nome: 'Eli', whatsapp: '48999990005', estudio: 'Novo' });
     assert.equal(r1.status, 409);
@@ -361,13 +361,13 @@ describe('6. O que cada pacote libera (validado no servidor)', () => {
     assert.equal(r2.status, 200);
     assert.equal(r2.body.novo, false);
     assert.deepEqual((await pro.get('/api/pro/painel')).body.recursos.sort(), ['base', 'whatsapp']);
-    assert.equal(srv.db.one("SELECT COUNT(*) n FROM studios st JOIN professionals p ON p.id = st.professional_id WHERE p.phone = '5548999990005'").n, 1);
+    assert.equal((await srv.db.one("SELECT COUNT(*) n FROM studios st JOIN professionals p ON p.id = st.professional_id WHERE p.phone = '5548999990005'")).n, 1);
   });
 
   test('profissional logada usa o link de outra compra: "Adicionar ao meu estúdio"', async () => {
     const { pro } = await H.buyAndActivate(srv, { order: 'ORD-UP5', pacote: 'base', email: 'fe1@example.com', nome: 'Fe', whatsapp: '48999990006', estudio: 'Fe Nails' });
     await H.kiwifyEvent(srv.base, H.purchasePayload('ORD-UP6', 'agenda', 'fe2@example.com'));
-    const token = H.lastActivationToken(srv.db, 'fe2@example.com');
+    const token = (await H.lastActivationToken(srv.db, 'fe2@example.com'));
     assert.equal((await pro.get('/api/ativacao/' + token)).body.conta_atual.nome, 'Fe');
     assert.equal((await pro.post('/api/ativacao/' + token, { usar_conta_atual: true })).status, 200);
     assert.ok((await pro.get('/api/pro/painel')).body.recursos.includes('agenda'));
@@ -396,13 +396,13 @@ describe('6. O que cada pacote libera (validado no servidor)', () => {
   test('oferta desconhecida não libera acesso', async () => {
     const r = await H.kiwifyEvent(srv.base, { ...H.purchasePayload('ORD-UNK', 'base', 'unk@example.com'), checkout_link: 'OUTRA123', Product: { product_id: 'outro' } });
     assert.equal(r.status, 200);
-    assert.equal(srv.db.one("SELECT status FROM purchases WHERE order_id = 'ORD-UNK'").status, 'oferta_desconhecida');
-    assert.equal(H.lastActivationToken(srv.db, 'unk@example.com'), null);
+    assert.equal((await srv.db.one("SELECT status FROM purchases WHERE order_id = 'ORD-UNK'")).status, 'oferta_desconhecida');
+    assert.equal((await H.lastActivationToken(srv.db, 'unk@example.com')), null);
   });
 
   test('o link de ativação de compra reembolsada antes da ativação não funciona', async () => {
     await H.kiwifyEvent(srv.base, H.purchasePayload('ORD-RA', 'base', 'ra@example.com'));
-    const token = H.lastActivationToken(srv.db, 'ra@example.com');
+    const token = (await H.lastActivationToken(srv.db, 'ra@example.com'));
     await H.kiwifyEvent(srv.base, H.purchasePayload('ORD-RA', 'base', 'ra@example.com', 'refunded', 'order_refunded'));
     const r = await H.device(srv.base).post('/api/ativacao/' + token, { nome: 'Rã', whatsapp: '48999990008', estudio: 'Rã', senha: 'senha123' });
     assert.equal(r.status, 403);
@@ -428,7 +428,7 @@ describe('Senha: entrar, esqueci e limites', () => {
     const r = await d.post('/api/senha/esqueci', { whatsapp: '41988887777' });
     assert.equal(r.body.tipo, 'email');
     assert.equal(r.body.email.includes('esq@example.com'), false); // e-mail mascarado
-    const body = srv.db.one("SELECT body FROM outbox WHERE recipient = 'esq@example.com' ORDER BY id DESC LIMIT 1").body;
+    const body = (await srv.db.one("SELECT body FROM outbox WHERE recipient = 'esq@example.com' ORDER BY id DESC LIMIT 1")).body;
     const link = body.match(/\/entrar\/link\/[A-Za-z0-9_-]+/)[0];
     const go = await d.raw('GET', link);
     assert.equal(go.status, 302);
@@ -444,7 +444,7 @@ describe('Senha: entrar, esqueci e limites', () => {
     const slug = (await pro.get('/api/pro/painel')).body.estudio.slug;
     await H.clientJoin(srv, H.device(srv.base), slug, 'Duda', '51911112222', 'antiga');
     const outra = await H.buyAndActivate(srv, { order: 'ORD-CODX', email: 'codx@example.com', nome: 'Zoe', whatsapp: '51900001111', estudio: 'Zoe Nails' });
-    const cid = srv.db.one("SELECT id FROM clients WHERE phone = '5551911112222'").id;
+    const cid = (await srv.db.one("SELECT id FROM clients WHERE phone = '5551911112222'")).id;
     assert.equal((await outra.pro.post(`/api/pro/clientes/${cid}/codigo`)).status, 404); // outro estúdio não gera
     const g = await pro.post(`/api/pro/clientes/${cid}/codigo`);
     assert.match(g.body.codigo, /^\d{6}$/);
@@ -499,7 +499,7 @@ describe('Painel do dono (/admin)', () => {
     await d.post('/api/admin/entrar', { senha: 'senha-do-dono-teste' });
     await H.kiwifyEvent(srv.base, H.purchasePayload('ORD-SUP', 'agenda', 'suporte@example.com'));
     const id = (await d.get('/api/admin/compras?q=suporte@example.com')).body.compras[0].id;
-    const old = H.lastActivationToken(srv.db, 'suporte@example.com');
+    const old = (await H.lastActivationToken(srv.db, 'suporte@example.com'));
     const g = await d.post(`/api/admin/compras/${id}/link`);
     assert.match(g.body.link, /\/ativar\/[A-Za-z0-9_-]+$/);
     assert.equal((await H.device(srv.base).get('/api/ativacao/' + old)).status, 404); // o link antigo deixa de valer
@@ -539,7 +539,7 @@ describe('LGPD: cliente exclui a conta', () => {
     await c.post(`/api/cliente/estudios/${slug}/pedidos`, { servico_id: svc, disponibilidade: [{ dias: [1, 2, 3], inicio: '09:00', fim: '12:00' }] });
     assert.equal((await c.post('/api/cliente/excluir-conta', { senha: 'errada' })).status, 401);
     assert.equal((await c.post('/api/cliente/excluir-conta', { senha: 'tati12' })).status, 200);
-    assert.equal(srv.db.one("SELECT COUNT(*) n FROM clients WHERE phone = '5581922220000'").n, 0);
+    assert.equal((await srv.db.one("SELECT COUNT(*) n FROM clients WHERE phone = '5581922220000'")).n, 0);
     assert.equal((await pro.get('/api/pro/lista')).body.pedidos.length, 0);
     assert.equal((await c.get('/api/cliente/estudios/' + slug)).status, 401);
     assert.equal((await H.device(srv.base).post('/api/entrar', { whatsapp: '81922220000', senha: 'tati12' })).status, 404);
@@ -553,7 +553,7 @@ describe('Provedores reais (chamadas simuladas com fetch falso)', () => {
   const { makeProviders } = require('../server/lib/providers');
   const { open } = require('../server/lib/db');
   test('Resend e WhatsApp Cloud: formato das chamadas', async () => {
-    const db = open(':memory:');
+    const db = await open(':memory:');
     const calls = [];
     const fake = async (url, opt) => { calls.push({ url, body: JSON.parse(opt.body), auth: opt.headers.Authorization }); return { ok: true, status: 200, json: async () => ({ id: 'x' }) }; };
     const old = { ...config };

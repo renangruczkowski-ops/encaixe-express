@@ -2,7 +2,8 @@
 FROM node:22-slim
 ENV NODE_ENV=production PORT=3000 DB_FILE=/data/encaixe.db TRUST_PROXY=1
 WORKDIR /app
-COPY package.json ./
+COPY package.json package-lock.json ./
+RUN npm ci --omit=dev --no-audit --no-fund
 COPY server ./server
 COPY ui ./ui
 COPY assets ./assets

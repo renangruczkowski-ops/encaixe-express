@@ -1,5 +1,7 @@
 # Encaixe Express
 
+> **Publicar no Netlify + Supabase:** veja [COMO_PUBLICAR_NETLIFY.md](COMO_PUBLICAR_NETLIFY.md). VPS ou Docker: [COMO_HOSPEDAR.md](COMO_HOSPEDAR.md).
+
 Página de vendas e sistema do Encaixe Express. O sistema faz o caminho completo: compra na Kiwify → link de ativação → estúdio da profissional → link público → cliente pede encaixe → profissional encontra quem cabe na vaga e confirma.
 
 - `index.html` e `assets/`: página de vendas (continua funcionando sozinha no GitHub Pages)

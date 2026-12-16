@@ -36,9 +36,13 @@ if (env('KIWIFY_OFERTAS')) {
 const config = {
   ROOT,
   PORT: Number(env('PORT', 3000)),
-  BASE_URL: env('BASE_URL', 'http://localhost:3000').replace(/\/$/, ''),
+  // No Netlify, o endereço do site vem sozinho (variável URL).
+  BASE_URL: env('BASE_URL', process.env.URL || 'http://localhost:3000').replace(/\/$/, ''),
   DB_FILE: env('DB_FILE', path.join(ROOT, 'data', 'encaixe.db')),
+  // Banco Postgres (Supabase). Quando definido, é usado no lugar do arquivo DB_FILE.
+  DATABASE_URL: env('DATABASE_URL', ''),
   // Chave usada para cifrar tokens do WhatsApp guardados no banco (32+ caracteres).
+  // Se ficar vazia, o sistema cria uma sozinho e guarda no banco.
   APP_SECRET: env('APP_SECRET', ''),
   // Modo simulação: provedores falsos e caixa de saída visível em /dev/caixa-de-saida.
   SIMULACAO: env('SIMULACAO', '0') === '1',
@@ -76,7 +80,7 @@ function checkProduction() {
   const faltando = [];
   if (config.SIMULACAO) return faltando;
   if (!config.KIWIFY_WEBHOOK_TOKEN) faltando.push('KIWIFY_WEBHOOK_TOKEN');
-  if (!config.APP_SECRET || config.APP_SECRET.length < 32) faltando.push('APP_SECRET (32+ caracteres)');
+  if (config.APP_SECRET && config.APP_SECRET.length < 32) faltando.push('APP_SECRET (32+ caracteres, ou deixe vazio)');
   if (config.EMAIL_PROVIDER === 'simulacao') faltando.push('EMAIL_PROVIDER=resend');
   if (config.EMAIL_PROVIDER === 'resend' && !config.RESEND_API_KEY) faltando.push('RESEND_API_KEY');
   if (config.EMAIL_PROVIDER === 'resend' && !process.env.EMAIL_REMETENTE) faltando.push('EMAIL_REMETENTE (ex.: Encaixe Express <acesso@seudominio.com.br>)');

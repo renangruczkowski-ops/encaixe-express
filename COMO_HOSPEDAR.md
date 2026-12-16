@@ -1,5 +1,7 @@
 # Como hospedar o Encaixe Express
 
+> **Vai usar o Netlify?** Siga o guia [COMO_PUBLICAR_NETLIFY.md](COMO_PUBLICAR_NETLIFY.md), que usa Netlify + Supabase (sem servidor próprio). Este guia aqui é para VPS ou Docker.
+
 Este pacote tem tudo junto no mesmo endereço:
 
 - **`/`**: a página de vendas (com o botão “Entrar” no topo)

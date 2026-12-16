@@ -73,9 +73,9 @@ function resolvePacote(refs) {
 
 function makeKiwify(db, providers) {
   // Emite (ou renova) o token de ativação. Só o hash fica no banco.
-  function issueActivation(purchaseId) {
+  async function issueActivation(purchaseId) {
     const token = randomToken(32);
-    db.run('UPDATE purchases SET activation_hash = ?, activation_expires = ?, updated_at = ? WHERE id = ?',
+    await db.run('UPDATE purchases SET activation_hash = ?, activation_expires = ?, updated_at = ? WHERE id = ?',
       sha256(token), now() + config.ATIVACAO_VALIDADE_DIAS * 86400000, now(), purchaseId);
     return `${config.BASE_URL}/ativar/${token}`;
   }
@@ -102,42 +102,42 @@ function makeKiwify(db, providers) {
     const d = parsePayload(payload);
     if (!d.orderId) return { ok: false, motivo: 'evento sem order_id' };
     const eventKey = `${d.orderId}:${d.status}`;
-    const exists = db.one('SELECT id FROM webhook_events WHERE event_key = ?', eventKey);
+    const exists = await db.one('SELECT id FROM webhook_events WHERE event_key = ?', eventKey);
     if (exists) return { ok: true, duplicado: true };
 
     const { pacote, ref } = resolvePacote(d.refs);
     let acao = 'nenhuma';
     let emailToSend = null;
 
-    try { db.tx(() => {
-      db.run('INSERT INTO webhook_events (event_key, order_id, status, payload, received_at) VALUES (?,?,?,?,?)',
+    try { await db.tx(async () => {
+      await db.run('INSERT INTO webhook_events (event_key, order_id, status, payload, received_at) VALUES (?,?,?,?,?)',
         eventKey, String(d.orderId), d.status, rawBody, now());
-      let p = db.one('SELECT * FROM purchases WHERE order_id = ?', String(d.orderId));
+      let p = await db.one('SELECT * FROM purchases WHERE order_id = ?', String(d.orderId));
       const novoStatus = d.status === 'aprovada' && !pacote ? 'oferta_desconhecida' : d.status;
       if (novoStatus === 'desconhecido') { acao = 'status ignorado'; return; }
       if (!p) {
-        db.run(`INSERT INTO purchases (order_id, offer_ref, pacote, email, customer_name, customer_phone, status, created_at, updated_at)
+        await db.run(`INSERT INTO purchases (order_id, offer_ref, pacote, email, customer_name, customer_phone, status, created_at, updated_at)
                 VALUES (?,?,?,?,?,?,?,?,?)`, String(d.orderId), ref, pacote, d.email, d.name, d.phone, novoStatus, now(), now());
-        p = db.one('SELECT * FROM purchases WHERE order_id = ?', String(d.orderId));
+        p = await db.one('SELECT * FROM purchases WHERE order_id = ?', String(d.orderId));
       } else {
         // Reembolso/chargeback são finais; um "pendente" atrasado não desfaz uma aprovação.
         if (['reembolsada', 'chargeback'].includes(p.status)) { acao = 'pedido já encerrado'; return; }
         if (p.status === 'aprovada' && novoStatus === 'pendente') { acao = 'pendente após aprovação ignorado'; return; }
-        db.run('UPDATE purchases SET status = ?, pacote = COALESCE(?, pacote), offer_ref = COALESCE(?, offer_ref), email = COALESCE(NULLIF(?, \'\'), email), updated_at = ? WHERE id = ?',
+        await db.run('UPDATE purchases SET status = ?, pacote = COALESCE(?, pacote), offer_ref = COALESCE(?, offer_ref), email = COALESCE(NULLIF(?, \'\'), email), updated_at = ? WHERE id = ?',
           novoStatus, pacote, ref, d.email, now(), p.id);
-        p = db.one('SELECT * FROM purchases WHERE id = ?', p.id);
+        p = await db.one('SELECT * FROM purchases WHERE id = ?', p.id);
       }
       acao = 'status ' + p.status;
       if (p.status === 'aprovada' && !p.professional_id) {
         // Profissional já cadastrada comprando de novo (mesmo e-mail de compra): vincula direto ao perfil.
-        const prev = p.email ? db.one(`SELECT professional_id FROM purchases WHERE email = ? AND professional_id IS NOT NULL
+        const prev = p.email ? await db.one(`SELECT professional_id FROM purchases WHERE email = ? AND professional_id IS NOT NULL
                                         AND id <> ? ORDER BY id LIMIT 1`, p.email, p.id) : null;
         if (prev) {
-          db.run('UPDATE purchases SET professional_id = ?, activated_at = ?, activation_hash = NULL, updated_at = ? WHERE id = ?', prev.professional_id, now(), now(), p.id);
+          await db.run('UPDATE purchases SET professional_id = ?, activated_at = ?, activation_hash = NULL, updated_at = ? WHERE id = ?', prev.professional_id, now(), now(), p.id);
           acao = 'vinculada ao perfil existente';
           emailToSend = { tipo: 'adicional', purchase: { ...p } };
         } else {
-          const link = issueActivation(p.id);
+          const link = await issueActivation(p.id);
           acao = 'link de ativação emitido';
           emailToSend = { tipo: 'ativacao', purchase: { ...p }, link };
         }
@@ -147,7 +147,7 @@ function makeKiwify(db, providers) {
       throw e;
     }
 
-    db.run('UPDATE webhook_events SET result = ? WHERE event_key = ?', acao, eventKey);
+    await db.run('UPDATE webhook_events SET result = ? WHERE event_key = ?', acao, eventKey);
     if (emailToSend && emailToSend.purchase.email) {
       try {
         if (emailToSend.tipo === 'ativacao') await sendActivationEmail(emailToSend.purchase, emailToSend.link);
@@ -161,11 +161,11 @@ function makeKiwify(db, providers) {
   async function resendByEmail(email, makeLoginLink) {
     email = String(email || '').trim().toLowerCase();
     if (!/^[^@\s]+@[^@\s]+\.[^@\s]+$/.test(email)) return;
-    const pend = db.all("SELECT * FROM purchases WHERE email = ? AND status = 'aprovada' AND professional_id IS NULL", email);
-    for (const p of pend) await sendActivationEmail(p, issueActivation(p.id));
-    const linked = db.one("SELECT professional_id FROM purchases WHERE email = ? AND professional_id IS NOT NULL LIMIT 1", email);
+    const pend = await db.all("SELECT * FROM purchases WHERE email = ? AND status = 'aprovada' AND professional_id IS NULL", email);
+    for (const p of pend) await sendActivationEmail(p, await issueActivation(p.id));
+    const linked = await db.one("SELECT professional_id FROM purchases WHERE email = ? AND professional_id IS NOT NULL LIMIT 1", email);
     if (linked && !pend.length) {
-      const link = makeLoginLink(linked.professional_id);
+      const link = await makeLoginLink(linked.professional_id);
       await providers.sendEmail(email, 'Crie uma nova senha no Encaixe Express',
         `Toque no botão para entrar no seu painel e criar uma nova senha. Ele vale por 30 minutos.\n\n${link}\n\n` +
         `Se não foi você que pediu, é só ignorar este e-mail.`, { texto: 'Criar nova senha', url: link });

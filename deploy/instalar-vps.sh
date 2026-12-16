@@ -26,7 +26,7 @@ fi
 echo "== 3/5 Arquivos em $DESTINO"
 id encaixe >/dev/null 2>&1 || useradd --system --home "$DESTINO" --shell /usr/sbin/nologin encaixe
 mkdir -p "$DESTINO/data"
-cp -r package.json index.html server ui assets scripts deploy "$DESTINO/"
+for f in package.json package-lock.json index.html server ui assets scripts deploy; do [ -e "$f" ] && cp -r "$f" "$DESTINO/"; done
 if [ ! -f "$DESTINO/.env" ]; then
   cp .env.example "$DESTINO/.env"
   SEGREDO=$(node -e "console.log(require('crypto').randomBytes(32).toString('hex'))")
