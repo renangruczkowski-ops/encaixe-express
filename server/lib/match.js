@@ -43,9 +43,35 @@ function suggestStart(availability, slot, durationMin) {
 // Retorna apenas quem cabe, ordenado pela entrada na fila, com o horário sugerido.
 function findFits(candidates, slot) {
   return candidates
-    .map((c) => ({ ...c, sugestao: suggestStart(c.availability, slot, c.duration_min) }))
+    .map((c) => ({ ...c, sugestao: suggestStart(c.availability, slot, c.need ?? c.duration_min) }))
     .filter((c) => c.sugestao !== null)
     .sort((a, b) => a.created_at - b.created_at || a.id - b.id);
+}
+
+// Motivo, em poucas palavras, de uma cliente não caber na vaga.
+function explainNoFit(availability, slot, need, durationMin) {
+  const wd = weekday(slot.date);
+  const fh = (m) => (m % 60 ? `${Math.floor(m / 60)}h${String(m % 60).padStart(2, '0')}` : `${Math.floor(m / 60)}h`);
+  const ws = availability.filter((w) => (w.data ? w.data === slot.date : (w.dias || []).includes(wd)));
+  if (!ws.length) {
+    const soDatas = availability.every((w) => w.data);
+    return soDatas ? `Não pode em ${slot.date.split('-').reverse().slice(0, 2).join('/')}` : `Não pode ${DIAS[wd]}`;
+  }
+  // a faixa que chega mais perto de caber
+  let best = null;
+  for (const w of ws) {
+    const start = Math.max(slot.start_min, toMin(w.inicio));
+    const limit = Math.min(slot.end_min, toMin(w.fim));
+    const falta = start + need - limit;
+    if (!best || falta < best.falta) best = { w, start, limit, falta };
+  }
+  const ini = toMin(best.w.inicio), fim = toMin(best.w.fim);
+  if (ini >= slot.end_min) return `Só pode a partir das ${fh(ini)}`;
+  if (fim <= slot.start_min) return `Só pode até as ${fh(fim)}`;
+  if (ini > slot.start_min) return `Só a partir das ${fh(ini)}: faltam ${best.falta} min`;
+  if (fim < slot.end_min) return `Precisa sair às ${fh(fim)}: faltam ${best.falta} min`;
+  const dur = durationMin >= 60 ? (durationMin % 60 ? `${Math.floor(durationMin / 60)}h${durationMin % 60}` : `${durationMin / 60}h`) : `${durationMin} min`;
+  return `${dur} de serviço não cabe na vaga`;
 }
 
 function describeAvailability(av) {
@@ -56,4 +82,4 @@ function describeAvailability(av) {
   }).join(' · ');
 }
 
-module.exports = { normalizeAvailability, suggestStart, findFits, describeAvailability, DIAS };
+module.exports = { normalizeAvailability, suggestStart, findFits, explainNoFit, describeAvailability, DIAS };

@@ -55,7 +55,7 @@ async function main() {
     await pro.page.fill('#a-est', 'Unhas da Ana');
     await pro.page.click('text=Criar meu estúdio');
     await pro.page.waitForURL('**/app/painel**');
-    await pro.page.getByText('Link do seu estúdio').waitFor();
+    await pro.page.locator('#slink').waitFor();
     const link = await pro.page.textContent('#slink');
     step('Ativação → cadastro → painel com link do estúdio', /\/studio\/unhas-da-ana$/.test(link), link);
     const share = await pro.page.getAttribute('#shwa', 'href');
@@ -68,7 +68,10 @@ async function main() {
     await noOverflow(pro.page, 'painel');
 
     // Serviços
-    await pro.page.click('.tab[data-tab=servicos]');
+    // aparência do app dos vídeos
+    const visual = await pro.page.evaluate(() => ({ hero: document.querySelector('.hero h1').textContent, tabs: [...document.querySelectorAll('.vtab')].map((t) => t.textContent.replace(/\d+/g, '').trim()), comoUsar: !!document.querySelector('#hguia') }));
+    step('Painel no visual dos vídeos (Uma cliente desmarcou? · Vaga/Fila/Mensagens · Como usar)', visual.hero === 'Uma cliente desmarcou?' && visual.tabs.join() === 'Vaga,Fila,Mensagens' && visual.comoUsar, visual.tabs.join(' / '));
+    await pro.page.click('.short [data-go=servicos]');
     for (const [n, d] of [['Manutenção', '60'], ['Alongamento', '90']]) {
       await pro.page.fill('#s-nome', n); await pro.page.fill('#s-dur', d);
       await pro.page.click('text=Adicionar serviço');
@@ -77,7 +80,7 @@ async function main() {
     step('Serviços cadastrados com duração', true);
     await shot(pro.page, '03-servicos');
     // Pacote básico: Agenda bloqueada
-    await pro.page.click('.tab[data-tab=agenda]');
+    await pro.page.click('.short [data-go=agenda]');
     await pro.page.getByText('Este recurso não está no seu pacote').waitFor();
     step('Pacote R$ 12,90: aba Agenda aparece bloqueada', true);
     await shot(pro.page, '04-agenda-bloqueada');
@@ -115,22 +118,32 @@ async function main() {
     await noOverflow(ju.page, 'área da cliente');
 
     // ---------- 4. Profissional recebe o pedido, encontra a cliente e confirma ----------
-    await pro.page.click('.tab[data-tab=lista]');
-    await pro.page.locator('.item b', { hasText: 'Ju' }).waitFor();
-    const ordem = await pro.page.$$eval('.item .main > b', (els) => els.map((e) => e.textContent));
+    await pro.page.click('[data-nav="/app/painel"]');
+    await pro.page.click('.vtab[data-tab=fila]');
+    await pro.page.locator('.q-item b', { hasText: 'Ju' }).waitFor();
+    const ordem = await pro.page.$$eval('.q-item .m-main > b', (els) => els.map((e) => e.textContent));
     step('Lista de espera na ordem de entrada', JSON.stringify(ordem) === '["Bia","Ju"]', ordem.join(', '));
     await shot(pro.page, '07-lista-de-espera');
-    await pro.page.click('.tab[data-tab=encaixe]');
+    await pro.page.click('.vtab[data-tab=vaga]');
+    await pro.page.click('#dch [data-dd=x]');
     await pro.page.fill('#v-data', DIA);
+    await pro.page.dispatchEvent('#v-data', 'change');
     await pro.page.selectOption('#v-ini', '15:00');
     await pro.page.selectOption('#v-fim', '16:30');
-    await pro.page.click('text=Ver quem cabe');
-    await pro.page.locator('.match').first().waitFor();
-    const nomes = await pro.page.$$eval('.match b', (els) => els.map((e) => e.textContent));
-    const sug = await pro.page.textContent('.match .tag');
-    step('Vaga 15h–16h30 sugere somente a Ju, às 15h', nomes.length === 1 && nomes[0] === 'Ju' && sug.includes('15h–16h'), `${nomes.join(',')} · ${sug.trim()}`);
+    await shot(pro.page, '08a-qual-horario-abriu');
+    await pro.page.click('text=Ver quem cabe nessa vaga');
+    await pro.page.locator('.match.fit').first().waitFor();
+    const nomes = await pro.page.$$eval('.match.fit b', (els) => els.map((e) => e.textContent));
+    const sug = await pro.page.textContent('.match.fit .tag');
+    step('Vaga 15h–16h30 sugere somente a Ju, às 15h', nomes.length === 1 && nomes[0] === 'Ju' && sug.includes('Cabe: 15h–16h'), `${nomes.join(',')} · ${sug.trim()}`);
+    await pro.page.click('details.others summary');
+    const motivo = await pro.page.textContent('.match.nofit .tag');
+    step('Bia aparece em "não cabem" com o motivo', motivo.includes('Só a partir das 16h: faltam 60 min'), motivo.trim());
     await shot(pro.page, '08-encontrar-encaixe');
-    await pro.page.click('.match');
+    await pro.page.click('.match.fit');
+    await pro.page.click('#bcp');
+    await pro.page.locator('#bcp.done').waitFor();
+    step('"Copiar convite" fica verde: ✓ Convite copiado', true);
     await pro.page.locator('#bwa').waitFor();
     const waHref = await pro.page.getAttribute('#bwa', 'href');
     const [popup] = await Promise.all([pro.ctx.waitForEvent('page'), pro.page.click('#bwa')]);
@@ -165,12 +178,23 @@ async function main() {
     await volta.page.goto(BASE + '/app');
     await shot(volta.page, '12-entrada');
     await noOverflow(volta.page, 'tela de entrada');
+    const entrada = await volta.page.$$eval('#pc-tel', (e) => e.length);
+    step('Tela de entrada não pede login: só "Já tenho cadastro" leva ao login', entrada === 0);
+    await volta.page.click('text=Sou a Profissional');
+    const proGate = await volta.page.evaluate(() => ({ login: !!document.querySelector('#pc-tel'), ativar: !!document.querySelector('#em') }));
+    step('"Sou a Profissional" é só para ativar a compra', !proGate.login && proGate.ativar);
+    await shot(volta.page, '12b-sou-a-profissional');
+    await volta.page.click('.back');
+    await volta.page.click('text=Sou cliente');
+    const cliGate = await volta.page.evaluate(() => ({ login: !!document.querySelector('#pc-tel'), link: !!document.querySelector('#lk') }));
+    step('"Sou cliente" é só para entrar pelo link do estúdio', !cliGate.login && cliGate.link);
+    await volta.page.click('.back');
     await volta.page.click('text=Já tenho cadastro');
     await volta.page.fill('#pc-tel', '11922223333');
     await volta.page.click('text=Receber código');
     await volta.page.fill('#pc-cod', (await volta.page.textContent('.sim b')).trim());
     await volta.page.click('button:has-text("Confirmar")');
-    await volta.page.waitForURL('**/app/cliente');
+    await volta.page.waitForURL('**/app/meus-estudios');
     await volta.page.locator('.choice b', { hasText: 'Unhas da Ana' }).waitFor();
     await shot(volta.page, '13-cliente-meus-estudios');
     await volta.page.click('.choice:has-text("Unhas da Ana")');
@@ -184,7 +208,7 @@ async function main() {
     await volta.page.locator('#pedir').waitFor();
     step('Mesma conta entra em um segundo estúdio', true);
     await shot(volta.page, '14-segundo-estudio');
-    await volta.page.goto(BASE + '/app/cliente');
+    await volta.page.goto(BASE + '/app/meus-estudios');
     await volta.page.locator('.choice b', { hasText: 'Esmalteria Rita' }).waitFor();
     const estudios = await volta.page.$$eval('.choice b', (els) => els.map((e) => e.textContent));
     step('Tela da cliente lista os dois estúdios', estudios.includes('Unhas da Ana') && estudios.includes('Esmalteria Rita'), estudios.join(', '));
@@ -200,10 +224,10 @@ async function main() {
     await g.page.fill('#a-nome', 'Gabi Rocha'); await g.page.fill('#a-tel', '48999990003'); await g.page.fill('#a-est', 'Gabi Studio');
     await g.page.click('text=Criar meu estúdio');
     await g.page.waitForURL('**/app/painel**');
-    await g.page.click('.tab[data-tab=agenda]');
+    await g.page.click('.short [data-go=agenda]');
     await g.page.getByText('+ Novo atendimento').waitFor();
     await shot(g.page, '15-agenda-liberada');
-    await g.page.click('.tab[data-tab=whatsapp]');
+    await g.page.click('.short [data-go=whatsapp]');
     await g.page.getByText('Conectar número comercial').waitFor();
     await shot(g.page, '16-whatsapp-automatico');
     step('Pacote R$ 16,88: Agenda e WhatsApp Automático liberados no celular', true);

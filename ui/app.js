@@ -140,86 +140,76 @@ function phoneCode(box, { finalidade, botao = 'Receber código', extraFields = '
 // =====================================================================
 function viewEntrada() {
   document.title = 'Encaixe Express';
-  const atalhos = [];
-  if (ME.profissional) atalhos.push(`<button class="btn main block mt" data-nav="/app/painel">Abrir o painel de ${esc(ME.profissional.estudio || 'meu estúdio')}</button>`);
-  if (ME.cliente) atalhos.push(`<button class="btn block mt" data-nav="/app/cliente">Ver meus estúdios</button>`);
   app.innerHTML = `${topbar({ right: '<a class="link-btn" href="/">Conhecer</a>' })}
     <section class="hero"><div class="dots"></div>
       <h1 class="serif">Desmarcou? Encaixe em segundos.</h1>
       <p>Lista de espera do estúdio, busca de quem cabe na vaga e convite pronto no WhatsApp.</p></section>
-    ${atalhos.join('')}
-    <div class="${atalhos.length ? 'mt' : ''}">
-    <button class="choice main" data-nav="/app/profissional"><div class="ic">💅</div><div><b>Sou a Profissional</b><span>Entrar no painel ou ativar a minha compra</span></div><div class="arr">›</div></button>
-    <button class="choice" data-nav="/app/cliente" style="animation-delay:.08s"><div class="ic">🌸</div><div><b>Sou cliente</b><span>Pedir um encaixe no meu estúdio</span></div><div class="arr">›</div></button>
-    </div>
-    <p class="center mt"><button class="link-btn" data-nav="/app/entrar">Já tenho cadastro</button></p>
+    <button class="choice main" data-nav="/app/profissional"><div class="ic">💅</div><div><b>Sou a Profissional</b><span>Comprei e quero criar o meu estúdio</span></div><div class="arr">›</div></button>
+    <button class="choice" data-nav="/app/cliente" style="animation-delay:.08s"><div class="ic">🌸</div><div><b>Sou cliente</b><span>Quero pedir encaixe no meu estúdio</span></div><div class="arr">›</div></button>
+    <div class="card center" style="animation-delay:.16s"><p class="muted" style="margin-bottom:8px">Já usa o Encaixe Express?</p>
+      <button class="btn main block" data-nav="/app/entrar">Já tenho cadastro</button></div>
     <p class="foot">Suporte: <a href="https://wa.me/${esc(CFG.suporte)}" target="_blank" rel="noopener">WhatsApp</a></p>`;
   bindNav();
 }
 
 function afterLogin(r) {
   if (r.profissional && r.cliente) {
-    app.innerHTML = `${topbar()}<div class="card"><h2>Como você quer entrar?</h2><p class="sub">Esse WhatsApp tem um estúdio e também é cliente.</p>
+    app.innerHTML = `${topbar({ back: '/app' })}<div class="card"><h2>Como você quer entrar?</h2><p class="sub">Esse WhatsApp tem um estúdio e também é cliente.</p>
       <button class="btn main block" data-nav="/app/painel">Painel do meu estúdio</button>
-      <button class="btn block mt" data-nav="/app/cliente">Meus estúdios como cliente</button></div>`;
+      <button class="btn block mt" data-nav="/app/meus-estudios">Meus estúdios como cliente</button></div>`;
     bindNav(); return;
   }
-  nav(r.profissional ? '/app/painel' : '/app/cliente');
+  nav(r.profissional ? '/app/painel' : '/app/meus-estudios');
 }
 
+// Única porta de entrada para quem já tem cadastro
 function viewEntrar() {
+  if (ME.profissional || ME.cliente) {
+    const quem = ME.profissional ? ME.profissional.nome : ME.cliente.nome;
+    app.innerHTML = `${topbar({ back: '/app' })}<div class="card"><h2>Já tenho cadastro</h2><p class="sub">Este aparelho já está conectado como <b>${esc(quem)}</b>.</p>
+      <button class="btn main block" id="cont">Continuar como ${esc(first(quem))}</button><button class="btn block mt" id="outro">Entrar com outro WhatsApp</button></div>`;
+    bindNav();
+    $('#cont').addEventListener('click', () => afterLogin({ profissional: !!ME.profissional, cliente: !!ME.cliente }));
+    $('#outro').addEventListener('click', async () => { await api('POST', '/api/sair').catch(() => {}); ME = { profissional: null, cliente: null }; viewEntrar(); });
+    return;
+  }
   app.innerHTML = `${topbar({ back: '/app' })}<div class="card"><h2>Já tenho cadastro</h2>
-    <p class="sub">Informe o WhatsApp do seu cadastro. Enviamos um código de acesso para confirmar.</p><div id="pc"></div></div>`;
+    <p class="sub">Profissional ou cliente: informe o WhatsApp do seu cadastro. Enviamos um código de acesso para confirmar.</p><div id="pc"></div></div>`;
   bindNav();
   phoneCode($('#pc'), { finalidade: 'login', onSubmit: async (whatsapp, codigo) => { const r = await api('POST', '/api/entrar', { whatsapp, codigo }); await loadMe(); afterLogin(r); } });
 }
 
+// "Sou a Profissional": criação do estúdio a partir da compra
 function viewProGate() {
-  if (ME.profissional) return nav('/app/painel', true);
   const expirado = new URLSearchParams(R.search()).get('link') === 'expirado';
   app.innerHTML = `${topbar({ back: '/app' })}
-    <h1 class="serif" style="font-size:26px;margin:4px 2px 12px;color:var(--vinho)">Área da profissional</h1>
-    ${expirado ? '<div class="err" style="margin:0 0 12px">Esse link de entrada expirou ou já foi usado. Entre com o WhatsApp ou peça outro link.</div>' : ''}
-    <div class="card"><h2>Já tenho meu estúdio</h2><p class="sub">Entre com o WhatsApp que você cadastrou.</p><div id="pc"></div></div>
-    <div class="card"><h2>Comprei e quero ativar</h2>
-      <p class="sub">Depois da compra aprovada, enviamos um link de ativação para o e-mail usado na Kiwify. Não recebeu? Informe o e-mail da compra.</p>
+    ${expirado ? '<div class="err" style="margin:0 0 12px">Esse link expirou ou já foi usado. Peça outro abaixo ou entre em “Já tenho cadastro”.</div>' : ''}
+    <section class="hero"><div class="dots"></div><h1 class="serif">Comprou o Encaixe Express?</h1>
+      <p>Assim que o pagamento é aprovado, enviamos um link de ativação para o e-mail usado na compra. Ao abrir, você cria o seu estúdio em menos de um minuto.</p></section>
+    <div class="card"><h2><span class="step">1</span>Abra o link do seu e-mail</h2><p class="sub">Procure a mensagem “Seu acesso ao Encaixe Express está liberado”. Confira também o spam e as promoções.</p>
+      <h2 class="mt"><span class="step">2</span>Não recebeu?</h2><p class="sub">Informe o e-mail da compra e enviamos o link de novo.</p>
       <form id="fe" class="grid" novalidate><div><label class="f" for="em">E-mail usado na compra</label>
       <input class="in" id="em" type="email" inputmode="email" autocomplete="email" placeholder="voce@email.com" required></div>
-      <button class="btn block" type="submit">Enviar link de ativação</button><div class="msg"></div></form></div>
-    <p class="center muted">Ainda não comprou? <a href="/#pacotes">Ver os pacotes</a></p>`;
+      <button class="btn main block" type="submit">Enviar link de ativação</button><div class="msg"></div></form></div>
+    <p class="center muted">Ainda não comprou? <a href="/#pacotes">Ver os pacotes</a></p>
+    <p class="center mt"><button class="link-btn" data-nav="/app/entrar">Já tenho cadastro</button></p>`;
   bindNav();
-  phoneCode($('#pc'), { finalidade: 'login', botao: 'Entrar', onSubmit: async (whatsapp, codigo) => { const r = await api('POST', '/api/entrar', { whatsapp, codigo }); await loadMe(); if (!r.profissional) throw new Error('Esse WhatsApp não tem um estúdio. Ative a sua compra pelo link enviado ao seu e-mail.'); nav('/app/painel'); } });
   $('#fe').addEventListener('submit', async (e) => {
     e.preventDefault(); const btn = $('#fe button'), msg = $('#fe .msg');
     busy(btn, true);
-    try { const r = await api('POST', '/api/acesso-por-email', { email: $('#em').value }); msg.innerHTML = `<div class="info">${esc(r.mensagem)}${CFG.simulacao ? ' (Simulação: veja o e-mail em <a href="/dev">/dev</a>.)' : ''}</div>`; }
+    try { const r = await api('POST', '/api/acesso-por-email', { email: $('#em').value }); msg.innerHTML = `<div class="info">${esc(r.mensagem)}${CFG.simulacao ? ' (Simulação: o e-mail aparece na Caixa de saída, em “Simular compra”.)' : ''}</div>`; }
     catch (err) { showErr(msg, err); }
     busy(btn, false);
   });
 }
 
-function viewClienteGate() {
-  const c = ME.cliente;
-  const colar = `<div class="card"><h2>${c ? 'Entrar em outro estúdio' : 'Tem o link do estúdio?'}</h2>
-    <p class="sub">Cole o link que a sua profissional enviou.</p>
+function linkForm(titulo) {
+  return `<div class="card"><h2>${titulo}</h2>
+    <p class="sub">Cole o link que a sua profissional enviou. Você entra só com nome e WhatsApp.</p>
     <form id="fl" class="grid" novalidate><input class="in" id="lk" placeholder="encaixeexpress.com/studio/nome-do-estudio" autocapitalize="off" autocorrect="off">
-    <button class="btn block" type="submit">Abrir estúdio</button><div class="msg"></div></form></div>`;
-  if (c) {
-    app.innerHTML = `${topbar({ back: '/app', right: '<button class="link-btn" id="sair">Sair</button>' })}
-      <h1 class="serif" style="font-size:25px;margin:4px 2px 4px;color:var(--vinho)">Oi, ${esc(first(c.nome))}!</h1>
-      <p class="muted" style="margin:0 2px 14px">Seus estúdios</p>
-      ${c.estudios.length ? c.estudios.map((s, i) => `<button class="choice" data-nav="/studio/${esc(s.slug)}" style="animation-delay:${i * 60}ms"><div class="ic">💅</div><div><b>${esc(s.nome)}</b><span>com ${esc(s.profissional)}</span></div><div class="arr">›</div></button>`).join('')
-        : '<div class="card empty"><span class="big">🔗</span>Você ainda não entrou em nenhum estúdio. Abra o link enviado pela sua profissional.</div>'}
-      ${colar}`;
-    $('#sair').addEventListener('click', logout);
-  } else {
-    app.innerHTML = `${topbar({ back: '/app' })}
-      <h1 class="serif" style="font-size:25px;margin:4px 2px 12px;color:var(--vinho)">Área da cliente</h1>
-      ${colar}
-      <div class="card"><h2>Já entrei antes</h2><p class="sub">Informe seu WhatsApp para ver seus estúdios e pedidos.</p><div id="pc"></div></div>`;
-    phoneCode($('#pc'), { finalidade: 'login', botao: 'Entrar', onSubmit: async (whatsapp, codigo) => { const r = await api('POST', '/api/entrar', { whatsapp, codigo }); await loadMe(); if (!r.cliente) throw new Error('Esse número ainda não é cliente de nenhum estúdio. Abra o link do estúdio.'); render(); } });
-  }
-  bindNav();
+    <button class="btn main block" type="submit">Abrir estúdio</button><div class="msg"></div></form></div>`;
+}
+function bindLinkForm() {
   $('#fl').addEventListener('submit', (e) => {
     e.preventDefault();
     const v = $('#lk').value.trim();
@@ -227,6 +217,30 @@ function viewClienteGate() {
     if (!m) { showErr($('#fl .msg'), 'Cole o link completo do estúdio.'); return; }
     nav('/studio/' + m[1].toLowerCase());
   });
+}
+
+// "Sou cliente": primeira entrada, sempre pelo link do estúdio
+function viewClienteGate() {
+  app.innerHTML = `${topbar({ back: '/app' })}
+    <section class="hero"><div class="dots"></div><h1 class="serif">Quer um encaixe?</h1>
+      <p>Abra o link do estúdio, informe seu nome e WhatsApp e diga quando pode ir. Se abrir uma vaga que combine, a profissional te chama.</p></section>
+    ${linkForm('Tem o link do estúdio?')}
+    <p class="center mt"><button class="link-btn" data-nav="/app/entrar">Já tenho cadastro</button></p>`;
+  bindNav(); bindLinkForm();
+}
+
+// Estúdios da cliente já cadastrada (depois de "Já tenho cadastro")
+function viewMeusEstudios() {
+  const c = ME.cliente;
+  if (!c) return nav('/app/entrar', true);
+  app.innerHTML = `${topbar({ back: '/app', right: '<button class="link-btn" id="sair">Sair</button>' })}
+    <h1 class="serif" style="font-size:25px;margin:4px 2px 4px;color:var(--vinho)">Oi, ${esc(first(c.nome))}!</h1>
+    <p class="muted" style="margin:0 2px 14px">Seus estúdios</p>
+    ${c.estudios.length ? c.estudios.map((s, i) => `<button class="choice" data-nav="/studio/${esc(s.slug)}" style="animation-delay:${i * 60}ms"><div class="ic">💅</div><div><b>${esc(s.nome)}</b><span>com ${esc(s.profissional)}</span></div><div class="arr">›</div></button>`).join('')
+      : '<div class="card empty"><span class="big">🔗</span>Você ainda não entrou em nenhum estúdio. Abra o link enviado pela sua profissional.</div>'}
+    ${linkForm('Entrar em outro estúdio')}`;
+  $('#sair').addEventListener('click', logout);
+  bindNav(); bindLinkForm();
 }
 
 async function logout() {
@@ -247,7 +261,7 @@ async function viewAtivar(token) {
   const pac = `<div class="info" style="margin:0 0 12px">Compra aprovada: <b>${esc(info.pacote || 'Encaixe Express')}</b>${info.email ? ` · ${esc(info.email)}` : ''}</div>`;
   if (info.estado !== 'pronto') {
     const txt = { usado: 'Este link já foi usado para criar ou atualizar um estúdio. Entre com o seu WhatsApp.', expirado: 'Este link expirou. Peça um novo informando o e-mail da compra.', indisponivel: info.mensagem }[info.estado];
-    app.innerHTML = `${topbar()}<div class="card"><h2>Ativação</h2>${pac}<p class="sub">${esc(txt)}</p><button class="btn main block" data-nav="/app/profissional">Entrar ou pedir novo link</button></div>`;
+    app.innerHTML = `${topbar()}<div class="card"><h2>Ativação</h2>${pac}<p class="sub">${esc(txt)}</p><button class="btn main block" data-nav="${info.estado === 'usado' ? '/app/entrar' : '/app/profissional'}">${info.estado === 'usado' ? 'Já tenho cadastro' : 'Pedir novo link'}</button></div>`;
     return bindNav();
   }
   app.innerHTML = `${topbar()}
@@ -392,7 +406,7 @@ async function viewClientArea(slug) {
       <div class="meta" style="margin-top:6px">${esc(statusLine(p))}</div>
       ${['pendente', 'convidada'].includes(p.status) ? `<div class="acts"><button class="btn sm no" data-cancel="${p.id}">Cancelar pedido</button></div>` : ''}</div></div>`).join('')
     : '<div class="empty"><span class="big">🗓️</span>Você ainda não pediu encaixe aqui.</div>');
-  app.innerHTML = `${topbar({ right: '<button class="link-btn" data-nav="/app/cliente">Meus estúdios</button>' })}
+  app.innerHTML = `${topbar({ right: '<button class="link-btn" data-nav="/app/meus-estudios">Meus estúdios</button>' })}
     <div class="card studio-hero" style="padding:20px"><div class="mono">${initial(d.estudio.nome)}</div><h1 class="serif">${esc(d.estudio.nome)}</h1>
       <p class="muted">com ${esc(d.estudio.profissional)} · você entrou como ${esc(first(d.cliente.nome))}</p>
       ${d.estudio.ativo && d.servicos.length ? '<button class="btn main block mt" id="pedir">Pedir encaixe</button>' : ''}
@@ -441,21 +455,60 @@ async function viewClientArea(slug) {
 }
 
 // =====================================================================
-// PAINEL DA PROFISSIONAL
+// PAINEL DA PROFISSIONAL (mesmo visual do app dos vídeos)
 // =====================================================================
 let P = null; // dados do painel
 let MSGS = null;
-const TABS = [
-  ['inicio', 'Início'], ['lista', 'Lista de espera'], ['encaixe', 'Encontrar encaixe'], ['servicos', 'Serviços'],
-  ['historico', 'Histórico'], ['agenda', 'Agenda'], ['whatsapp', 'WhatsApp Automático'], ['mensagens', 'Mensagens'], ['conta', 'Conta'],
-];
+const MAIN_TABS = [['vaga', 'Vaga'], ['fila', 'Fila'], ['mensagens', 'Mensagens']];
+const EXTRA = { servicos: 'Serviços', historico: 'Histórico', agenda: 'Agenda Completa', whatsapp: 'WhatsApp Automático', conta: 'Conta e pacote' };
 const has = (f) => P && P.recursos.includes(f);
+const CAL_ICON = '<svg viewBox="0 0 24 24" fill="none"><rect x="3.5" y="5" width="17" height="15" rx="3.5" stroke="#fff" stroke-width="1.8"/><path d="M3.5 9.5h17M8 3v4M16 3v4" stroke="#fff" stroke-width="1.8" stroke-linecap="round"/><path d="m9 14.5 2 2 4-4" stroke="#f6d6dd" stroke-width="2" stroke-linecap="round" stroke-linejoin="round"/></svg>';
 
-async function viewPainel(tab = 'inicio') {
+function vhead() {
+  return `<header class="vhead"><div class="vlogo" aria-hidden="true">${CAL_ICON}</div>
+    <div class="vbrand"><b class="serif">Encaixe Express</b><span>Desmarcou? Veja quem cabe na vaga.</span></div>
+    <button class="hbtn" id="hguia" type="button">Como usar</button></header>`;
+}
+function bindHead() {
+  $('#hguia').addEventListener('click', showGuide);
+  $$('[data-go]').forEach((b) => b.addEventListener('click', () => nav('/app/painel/' + b.dataset.go)));
+  const sair = $('#hsair'); if (sair) sair.addEventListener('click', logout);
+}
+async function showGuide() {
+  if (!MSGS) MSGS = await api('GET', '/api/pro/mensagens');
+  modal(`<h3 class="serif">Como usar em 30 segundos</h3>${MSGS.guia.map((g, i) => `<div class="guide-step"><i>${i + 1}</i><p>${esc(g)}</p></div>`).join('')}
+    <p class="note muted mt">${has('whatsapp') ? 'Com o WhatsApp Automático conectado, a confirmação e o lembrete saem sozinhos.' : 'O envio pelo WhatsApp é manual: você confere e envia da sua conta.'}</p>
+    <button class="btn main block mt" data-close>Entendi</button>`);
+}
+function showMenu() {
+  const lock = (f) => (has(f) ? '' : '<span>🔒 adicional</span>');
+  modal(`<h3 class="serif">Menu</h3>
+    ${[['servicos', '💅 Serviços', `<span>${P.contagem.servicos}</span>`], ['historico', '🗂️ Histórico', ''], ['agenda', '🗓️ Agenda Completa', lock('agenda')], ['whatsapp', '💬 WhatsApp Automático', lock('whatsapp')], ['conta', '👤 Conta e pacote', '']]
+      .map(([k, l, x]) => `<button class="menu-item" data-go="${k}">${l}${x}</button>`).join('')}
+    <button class="menu-item" id="msair">↩︎ Sair</button>`, (s, close) => {
+    $$('[data-go]', s).forEach((b) => b.addEventListener('click', () => { close(); nav('/app/painel/' + b.dataset.go); }));
+    $('#msair', s).addEventListener('click', () => { close(); logout(); });
+  });
+}
+function shortcuts(active) {
+  const lock = (f) => (has(f) ? '' : ' 🔒');
+  return `<div class="short" role="navigation" aria-label="Mais opções">${[['servicos', '💅 Serviços'], ['historico', '🗂️ Histórico'], ['agenda', '🗓️ Agenda' + lock('agenda')], ['whatsapp', '💬 WhatsApp Automático' + lock('whatsapp')], ['conta', '👤 Conta']]
+    .map(([k, l]) => `<button class="chip ${k === active ? 'on' : ''}" data-go="${k}" type="button">${l}</button>`).join('')}<button class="chip" id="hsair" type="button">↩︎ Sair</button></div>`;
+}
+function shareMsg() {
+  return `Oi! Agora você pode pedir encaixe no ${P.estudio.nome} pelo meu link: ${P.estudio.link}\nÉ só entrar com seu nome e WhatsApp e dizer quando pode vir. Se abrir um horário que combine, eu te chamo.`;
+}
+function footer() {
+  return `<p class="vfoot">${has('whatsapp') ? 'Confirmações e lembretes saem pelo seu WhatsApp comercial quando ele está conectado.' : 'O envio pelo WhatsApp é manual: você confere e envia da sua conta.'}<br>Suporte: <a href="https://wa.me/${esc(CFG.suporte)}" target="_blank" rel="noopener">WhatsApp</a></p>`;
+}
+
+async function viewPainel(tab = 'vaga') {
   clearInterval(pollTimer);
+  if (tab === 'inicio' || tab === 'encaixe') tab = 'vaga';
+  if (tab === 'lista') tab = 'fila';
   try { P = await api('GET', '/api/pro/painel'); }
-  catch (e) { if (e.status === 401) return nav('/app/profissional', true); app.innerHTML = `${topbar()}<div class="card">${esc(e.message)}</div>`; return; }
-  document.title = P.estudio.nome + ' · Painel';
+  catch (e) { if (e.status === 401) return nav('/app/entrar', true); app.innerHTML = `${topbar()}<div class="card">${esc(e.message)}</div>`; return; }
+  document.title = P.estudio.nome + ' · Encaixe Express';
   if (!P.ativo) {
     app.innerHTML = `${topbar({ right: '<button class="link-btn" id="sair">Sair</button>' })}<div class="card"><h2>Acesso inativo</h2>
       <p class="sub">Não encontramos uma compra ativa para ${esc(P.estudio.nome)}. Se você foi reembolsada, o acesso foi encerrado. Se acha que é um engano, fale com o suporte.</p>
@@ -463,188 +516,290 @@ async function viewPainel(tab = 'inicio') {
     $('#sair').addEventListener('click', logout); return;
   }
   const q = new URLSearchParams(R.search());
-  app.innerHTML = `${topbar({ right: `<span class="muted" style="font-weight:600">${esc(first(P.profissional.nome))}</span>` })}
-    ${q.get('bem-vinda') ? `<div class="info" style="margin:0 0 12px">Estúdio criado! Cadastre seus serviços e compartilhe o seu link.</div>` : ''}
-    ${q.get('compra') ? `<div class="info" style="margin:0 0 12px">Compra adicionada ao seu estúdio.</div>` : ''}
-    <nav class="tabs" id="tabs">${TABS.map(([k, l]) => `<button class="tab ${k === tab ? 'on' : ''}" data-tab="${k}">${l}${k === 'lista' && P.contagem.pendentes ? `<span class="n">${P.contagem.pendentes}</span>` : ''}${(k === 'agenda' && !has('agenda')) || (k === 'whatsapp' && !has('whatsapp')) ? ' 🔒' : ''}</button>`).join('')}</nav>
-    <div id="view"></div>`;
-  $$('#tabs .tab').forEach((b) => b.addEventListener('click', () => nav('/app/painel/' + b.dataset.tab)));
-  const on = $('#tabs .tab.on'); if (on) on.scrollIntoView({ inline: 'center', block: 'nearest' });
-  const v = $('#view');
-  const views = { inicio: tabInicio, lista: tabLista, encaixe: tabEncaixe, servicos: tabServicos, historico: tabHistorico, agenda: tabAgenda, whatsapp: tabWhatsapp, mensagens: tabMensagens, conta: tabConta };
-  await (views[tab] || tabInicio)(v);
-  if (tab === 'inicio' || tab === 'lista') {
-    pollTimer = setInterval(async () => {
-      if (!R.path().startsWith('/app/painel')) return clearInterval(pollTimer);
-      try { const n = await api('GET', '/api/pro/painel'); if (n.contagem && n.contagem.pendentes !== P.contagem.pendentes) { toast('Novo pedido na lista de espera'); viewPainel(tab); } } catch (_) { /* offline */ }
-    }, 20000);
+  // Páginas do menu
+  if (EXTRA[tab]) {
+    app.innerHTML = `${vhead()}<div class="row" style="margin:-4px 0 10px"><button class="btn sm" data-nav="/app/painel">‹ Voltar ao painel</button><b style="margin-left:6px">${EXTRA[tab]}</b></div>${shortcuts(tab)}<div id="view"></div>${footer()}`;
+    bindHead(); bindNav();
+    const views = { servicos: tabServicos, historico: tabHistorico, agenda: tabAgenda, whatsapp: tabWhatsapp, conta: tabConta };
+    return views[tab]($('#view'));
   }
-}
-
-function shareCard() {
-  const msg = `Oi! Agora você pode pedir encaixe no ${P.estudio.nome} pelo meu link: ${P.estudio.link}\nÉ só entrar com seu nome e WhatsApp e dizer quando pode vir. Se abrir um horário que combine, eu te chamo.`;
-  return `<div class="share"><h2>Link do seu estúdio</h2><a class="url" href="${esc(P.estudio.link)}" target="_blank" rel="noopener" id="slink">${esc(P.estudio.link.replace(/^https?:\/\//, ''))}</a>
-    <div class="row"><button class="btn ghost" id="cp">Copiar link</button><a class="btn wa" id="shwa" href="${esc(waLink('', msg))}" target="_blank" rel="noopener">Compartilhar no WhatsApp</a></div></div>`;
-}
-function bindShare(v) {
-  $('#cp', v).addEventListener('click', async () => { await copy(P.estudio.link); toast('Link copiado ✓'); });
-}
-
-function reqItem(p, i, actions = true) {
-  return `<div class="item" style="animation-delay:${i * 40}ms"><div class="av">${initial(p.cliente.nome)}</div><div class="main">
-    <b>${esc(p.cliente.nome)}</b> <a class="muted" href="${esc(waLink(p.cliente.whatsapp, ''))}" target="_blank" rel="noopener">${esc(p.cliente.whatsapp_fmt)}</a>
-    <div class="meta">${esc(p.servico)} · ${durTxt(p.duracao)}</div>
-    <div class="meta">🕒 ${esc(p.disponibilidade_texto)}</div>
-    ${p.observacao ? `<div class="meta">“${esc(p.observacao)}”</div>` : ''}
-    <span class="st ${esc(p.status)}">${esc(STATUS[p.status])}${p.status === 'confirmado' && p.data ? ` · ${dateBR(p.data)} às ${fmtHora(p.inicio)}` : ''}</span>
-    ${p.motivo && p.status !== 'confirmado' ? `<div class="meta">${esc(p.motivo)}</div>` : ''}
-    ${actions ? `<div class="acts"><button class="btn sm" data-enc="${p.id}">Encerrar</button><button class="btn sm no" data-rec="${p.id}">Recusar</button></div>` : ''}
-    </div></div>`;
-}
-function bindReqActions(v, reload) {
-  $$('[data-enc]', v).forEach((b) => b.addEventListener('click', async () => { if (!(await ask('Encerrar este pedido? Ele vai para o histórico.'))) return; try { await api('POST', `/api/pro/pedidos/${b.dataset.enc}/encerrar`, {}); toast('Pedido encerrado'); reload(); } catch (e) { toast(e.message); } }));
-  $$('[data-rec]', v).forEach((b) => b.addEventListener('click', async () => { if (!(await ask('Recusar este pedido? A cliente verá que foi recusado.'))) return; try { await api('POST', `/api/pro/pedidos/${b.dataset.rec}/recusar`, {}); toast('Pedido recusado'); reload(); } catch (e) { toast(e.message); } }));
-}
-
-async function tabInicio(v) {
-  v.innerHTML = `${shareCard()}
-    <div class="stats"><div class="stat"><b>${P.contagem.pendentes}</b><span>pedidos pendentes</span></div><div class="stat"><b>${P.contagem.confirmados}</b><span>encaixes confirmados</span></div><div class="stat"><b>${P.contagem.clientes}</b><span>clientes no link</span></div></div>
+  const tabIdx = Math.max(0, MAIN_TABS.findIndex(([k]) => k === tab));
+  app.innerHTML = `${vhead()}
+    ${q.get('bem-vinda') ? '<div class="info" style="margin:0 0 12px">Estúdio criado! Cadastre seus serviços e compartilhe o seu link.</div>' : ''}
+    ${q.get('compra') ? '<div class="info" style="margin:0 0 12px">Compra adicionada ao seu estúdio.</div>' : ''}
+    <section class="hero"><div class="dots"></div>
+      <h1 class="serif">Uma cliente desmarcou?</h1>
+      <p>Informe a vaga, veja quem já pediu encaixe e copie um convite pronto para mandar no WhatsApp.</p>
+      <div class="hrow"><button class="cta light" id="cp" type="button">🔗 Copiar link do estúdio</button><a class="cta ghost" id="shwa" href="${esc(waLink('', shareMsg()))}" target="_blank" rel="noopener">Compartilhar no WhatsApp</a></div>
+      <a class="url" id="slink" href="${esc(P.estudio.link)}" target="_blank" rel="noopener">${esc(P.estudio.link.replace(/^https?:\/\//, ''))}</a>
+    </section>
+    ${shortcuts()}
     ${!P.contagem.servicos ? '<div class="card"><h2>Primeiro passo</h2><p class="sub">Cadastre seus serviços e a duração de cada um. Sem isso, suas clientes não conseguem pedir encaixe.</p><button class="btn main block" data-nav="/app/painel/servicos">Cadastrar serviços</button></div>' : ''}
-    <div class="card"><div class="row" style="justify-content:space-between"><h2>Uma cliente desmarcou?</h2></div><p class="sub">Informe a vaga e veja quem da lista cabe nela.</p><button class="btn main block" data-nav="/app/painel/encaixe">Encontrar encaixe</button></div>
+    <div class="stats"><div class="stat"><b>${P.contagem.pendentes}</b><span>na fila</span></div><div class="stat"><b>${P.contagem.convites}</b><span>convites feitos</span></div><div class="stat"><b>${P.contagem.confirmados}</b><span>vagas preenchidas</span></div></div>
     ${has('agenda') && P.lembretes && P.lembretes.length ? `<div class="card"><h2>🔔 Lembretes: hoje e amanhã</h2>${P.lembretes.map((a) => `<div class="appt"><div class="h">${fmtHora(a.inicio)}</div><div class="main"><b>${esc(a.cliente)}</b><div class="meta">${a.data === todayISO() ? 'Hoje' : 'Amanhã'} · ${esc(a.servico)}</div></div></div>`).join('')}</div>` : ''}
-    ${P.vagas_abertas.length ? `<div class="card"><h2>Vagas abertas</h2>${P.vagas_abertas.map((s) => `<div class="appt"><div class="h">${fmtHora(s.inicio)}</div><div class="main"><b>${dateBR(s.data)} · ${fmtHora(s.inicio)}–${fmtHora(s.fim)}</b></div><button class="btn sm" data-nav="/app/painel/encaixe?vaga=${s.id}">Ver quem cabe</button></div>`).join('')}</div>` : ''}
-    <div class="card"><h2>Pedidos pendentes</h2>${P.pendentes.length ? P.pendentes.map((p, i) => reqItem(p, i, false)).join('') + (P.contagem.pendentes > P.pendentes.length ? '<button class="btn block" data-nav="/app/painel/lista">Ver lista completa</button>' : '') : '<div class="empty"><span class="big">💅</span>Nenhum pedido ainda. Compartilhe o link do estúdio.</div>'}</div>
-    <div class="card"><h2>Encaixes confirmados</h2>${P.confirmados.length ? P.confirmados.map((p, i) => reqItem(p, i, false)).join('') : '<p class="muted">Nenhum encaixe confirmado para os próximos dias.</p>'}</div>`;
-  bindShare(v); bindNav(v);
+    <nav class="vtabs" id="tabs"><div class="pill" style="transform:translateX(${tabIdx * 100}%)"></div>${MAIN_TABS.map(([k, l]) => `<button class="vtab ${k === MAIN_TABS[tabIdx][0] ? 'on' : ''}" data-tab="${k}" type="button">${l}${k === 'fila' ? `<span class="n">${P.contagem.pendentes}</span>` : ''}</button>`).join('')}</nav>
+    <div id="view"></div>${footer()}`;
+  bindHead(); bindNav();
+  $('#cp').addEventListener('click', async () => { await copy(P.estudio.link); toast('Link copiado ✓'); });
+  $$('#tabs .vtab').forEach((b, i) => b.addEventListener('click', () => {
+    $('#tabs .pill').style.transform = `translateX(${i * 100}%)`;
+    $$('#tabs .vtab').forEach((x) => x.classList.toggle('on', x === b));
+    R.set('/app/painel/' + b.dataset.tab, true);
+    openTab(b.dataset.tab);
+  }));
+  await openTab(MAIN_TABS[tabIdx][0]);
+  pollTimer = setInterval(async () => {
+    if (!R.path().startsWith('/app/painel')) return clearInterval(pollTimer);
+    try {
+      const n = await api('GET', '/api/pro/painel');
+      if (n.contagem && n.contagem.pendentes > P.contagem.pendentes) { toast('Novo pedido na fila de encaixe'); P.contagem = n.contagem; const badge = $('#tabs .n'); if (badge) badge.textContent = n.contagem.pendentes; }
+    } catch (_) { /* offline */ }
+  }, 20000);
+}
+async function openTab(k) {
+  const v = $('#view');
+  v.innerHTML = '';
+  if (k === 'fila') return tabFila(v);
+  if (k === 'mensagens') return tabMensagens(v);
+  return tabVaga(v);
 }
 
-async function tabLista(v) {
-  const [{ pedidos }, { servicos }] = await Promise.all([api('GET', '/api/pro/lista'), api('GET', '/api/pro/servicos')]);
-  v.innerHTML = `<div class="card"><div class="row" style="justify-content:space-between"><div><h2>Lista de espera</h2><p class="sub" style="margin:0">Ordem de entrada na fila. ${pedidos.length} pedido(s).</p></div>
-    ${servicos.length ? '<button class="btn sm" id="add">+ Anotar pedido</button>' : ''}</div></div>
-    <div id="addf"></div>
-    ${pedidos.length ? pedidos.map((p, i) => reqItem(p, i)).join('') : '<div class="card empty"><span class="big">🗒️</span>A lista está vazia. Quando uma cliente pedir encaixe pelo seu link, ela aparece aqui.</div>'}`;
-  bindReqActions(v, () => viewPainel('lista'));
-  const add = $('#add', v);
-  if (add) add.addEventListener('click', () => {
-    add.classList.add('hidden');
-    $('#addf').innerHTML = `<div class="card"><h2>Anotar pedido</h2><p class="sub">Para quem pediu encaixe por mensagem ou pessoalmente.</p><form id="fm" class="grid" novalidate>
-      <div class="grid g2"><div><label class="f">Nome da cliente</label><input class="in" id="m-nome"></div><div><label class="f">WhatsApp com DDD</label><input class="in" id="m-tel" type="tel" inputmode="tel"></div></div>
-      <div><label class="f">Serviço</label><select class="in" id="m-svc">${servicos.map((s) => `<option value="${s.id}">${esc(s.nome)} · ${durTxt(s.duracao)}</option>`).join('')}</select></div>
-      <div><label class="f">Disponibilidade</label><div id="m-av"></div></div>
-      <button class="btn main block" type="submit">Adicionar à lista</button><div class="msg"></div></form></div>`;
-    const ed = availabilityEditor($('#m-av'));
-    $('#fm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      try { await api('POST', '/api/pro/lista', { nome: $('#m-nome').value, whatsapp: $('#m-tel').value, servico_id: +$('#m-svc').value, disponibilidade: ed.value() }); toast('Adicionada à lista'); viewPainel('lista'); }
-      catch (err) { showErr($('#fm .msg'), err); }
-    });
-  });
-}
-
-// ---------- Encontrar encaixe ----------
-async function tabEncaixe(v) {
-  if (!MSGS) MSGS = await api('GET', '/api/pro/mensagens');
-  const q = new URLSearchParams(R.search());
-  const pre = { data: q.get('data') || todayISO(), inicio: q.get('inicio') || '15:00', fim: q.get('fim') || '16:30' };
-  v.innerHTML = `<div class="card"><h2>Encontrar encaixe</h2><p class="sub">Informe a data e o intervalo da vaga que abriu.</p>
-    <form id="fv" class="grid" novalidate>
-      <div class="chips" id="dch"><span class="chip" data-dd="0" role="button">Hoje</span><span class="chip" data-dd="1" role="button">Amanhã</span><span class="chip" data-dd="x" role="button">Outra data</span></div>
-      <input class="in" type="date" id="v-data" value="${esc(pre.data)}">
-      <div class="grid g2"><div><label class="f" for="v-ini">Das</label><select class="in" id="v-ini">${timeOpts(pre.inicio)}</select></div>
-      <div><label class="f" for="v-fim">Até</label><select class="in" id="v-fim">${timeOpts(pre.fim)}</select></div></div>
-      <button class="btn main block" type="submit">Ver quem cabe</button><div class="msg"></div></form></div>
-    <div id="res"></div>`;
-  const setChip = () => { const d = $('#v-data').value; $$('#dch .chip').forEach((c) => c.classList.toggle('on', (c.dataset.dd === '0' && d === todayISO()) || (c.dataset.dd === '1' && d === addDays(todayISO(), 1)) || (c.dataset.dd === 'x' && d !== todayISO() && d !== addDays(todayISO(), 1)))); };
-  setChip();
-  $$('#dch .chip').forEach((c) => c.addEventListener('click', () => { if (c.dataset.dd !== 'x') $('#v-data').value = addDays(todayISO(), +c.dataset.dd); else $('#v-data').showPicker?.(); setChip(); }));
-  $('#v-data').addEventListener('change', setChip);
-  $('#fv').addEventListener('submit', async (e) => {
-    e.preventDefault(); $('#fv .msg').innerHTML = '';
-    try { const r = await api('POST', '/api/pro/vagas', { data: $('#v-data').value, inicio: $('#v-ini').value, fim: $('#v-fim').value }); showFits(r); }
-    catch (err) { showErr($('#fv .msg'), err); }
-  });
-  if (q.get('vaga')) {
-    try { const r = await api('GET', '/api/pro/vagas/' + encodeURIComponent(q.get('vaga'))); $('#v-data').value = r.vaga.data; $('#v-ini').value = r.vaga.inicio; $('#v-fim').value = r.vaga.fim; setChip(); showFits(r); } catch (e) { toast(e.message); }
-  }
-}
-
+// ---------- Mensagens (editáveis, como no app dos vídeos) ----------
+const msgKey = () => 'ee-msgs-' + (P ? P.estudio.slug : '');
+function myTemplates() { try { return JSON.parse(localStorage.getItem(msgKey()) || '{}'); } catch (_) { return {}; } }
+function saveTemplate(id, text) { try { const t = myTemplates(); t[id] = text; localStorage.setItem(msgKey(), JSON.stringify(t)); } catch (_) { /* sem armazenamento */ } }
+const tplText = (id) => myTemplates()[id] || MSGS.mensagens.find((m) => m.id === id).m;
 function fillMsg(text, p, vaga, hora) {
   const hl = new Date(); hl.setMinutes(hl.getMinutes() + 30);
   return text.replaceAll('[nome]', first(p.cliente.nome)).replaceAll('[serviço]', p.servico.toLowerCase())
     .replaceAll('[hora limite]', `${hl.getHours()}h${String(hl.getMinutes()).padStart(2, '0')}`)
     .replaceAll('[hora]', fmtHora(hora)).replaceAll('[data]', dateBR(vaga.data)).replaceAll('[link]', P.estudio.link);
 }
-const tplText = (id) => MSGS.mensagens.find((m) => m.id === id).m;
-
-function showFits(r) {
-  const res = $('#res'), vaga = r.vaga;
-  R.set('/app/painel/encaixe?vaga=' + vaga.id, true);
-  if (vaga.status !== 'aberta') {
-    res.innerHTML = `<div class="card"><h2>Vaga ${vaga.status === 'preenchida' ? 'preenchida ✓' : 'cancelada'}</h2>${r.confirmado ? reqItem(r.confirmado, 0, false) : ''}<button class="btn block mt" id="nova">Nova busca</button></div>`;
-    $('#nova').addEventListener('click', () => nav('/app/painel/encaixe')); return;
-  }
-  const fits = r.compativeis;
-  res.innerHTML = `<div class="row" style="justify-content:space-between;margin:2px 2px 10px"><h3 style="font-size:16px">${fits.length ? (fits.length === 1 ? '1 cliente cabe nessa vaga' : fits.length + ' clientes cabem nessa vaga') : 'Ninguém da lista cabe'}</h3>
-      <span class="muted">${dateBR(vaga.data)} · ${fmtHora(vaga.inicio)}–${fmtHora(vaga.fim)}</span></div>
-    ${fits.length ? fits.map((f, i) => `<button class="match" data-i="${i}" style="animation-delay:${i * 80}ms"><span class="pos">${f.posicao}º</span><div class="av" style="width:44px;height:44px;border-radius:50%;display:grid;place-items:center;font-weight:800;color:#fff;background:linear-gradient(135deg,var(--rose),var(--vinho-2));flex:none">${initial(f.pedido.cliente.nome)}</div>
-      <div style="flex:1;min-width:0"><b>${esc(f.pedido.cliente.nome)}</b><div class="muted">${esc(f.pedido.servico)} · ${durTxt(f.pedido.duracao)}</div>
-      <span class="tag">✓ Sugestão: ${fmtHora(f.sugestao)}–${fmtHora(f.fim)}</span>${f.convidada_nesta_vaga ? ' <span class="st convidada">Convite enviado</span>' : ''}</div><span style="font-size:22px;color:var(--vinho)">›</span></button><div class="cmp" id="cmp-${i}"></div>`).join('')
-      : '<div class="card empty"><span class="big">🗓️</span>Nenhuma cliente da lista está disponível nesse intervalo com um serviço que caiba inteiro.</div>'}
-    <button class="btn block sm mt" id="cancv">Cancelar esta vaga</button>`;
-  $('#cancv').addEventListener('click', async () => { if (!(await ask('Cancelar esta vaga?'))) return; try { await api('POST', `/api/pro/vagas/${vaga.id}/cancelar`, {}); toast('Vaga cancelada'); nav('/app/painel/encaixe'); } catch (e) { toast(e.message); } });
-  $$('.match', res).forEach((b) => b.addEventListener('click', () => {
-    $$('.match', res).forEach((x) => x.classList.toggle('sel', x === b));
-    $$('.cmp', res).forEach((c) => { c.innerHTML = ''; });
-    composer($('#cmp-' + b.dataset.i), fits[+b.dataset.i], vaga);
-  }));
-  res.scrollIntoView({ behavior: 'smooth', block: 'start' });
+async function tabMensagens(v) {
+  if (!MSGS) MSGS = await api('GET', '/api/pro/mensagens');
+  v.innerHTML = `<div class="card rose"><h2>8 mensagens por situação</h2><p class="sub" style="margin:0">Edite como você fala. Os campos entre colchetes são preenchidos na hora do convite.</p></div>
+    ${MSGS.mensagens.map((m, i) => `<div class="tpl" style="animation-delay:${i * 50}ms"><b>${i + 1}. ${esc(m.t)}</b>
+      <p contenteditable="true" spellcheck="true" data-id="${m.id}">${esc(tplText(m.id))}</p><button type="button" data-c="${m.id}">Copiar texto</button></div>`).join('')}`;
+  $$('.tpl p', v).forEach((p) => p.addEventListener('blur', () => { saveTemplate(p.dataset.id, p.textContent.trim()); toast('Mensagem salva'); }));
+  $$('[data-c]', v).forEach((b) => b.addEventListener('click', async () => { await copy(tplText(b.dataset.c).replaceAll('[link]', P.estudio.link)); toast('Copiado ✓'); }));
 }
 
-function composer(box, f, vaga) {
+// ---------- Fila ----------
+function qItem(p, i) {
+  return `<div class="q-item" style="animation-delay:${i * 50}ms"><span class="pos">${i + 1}</span><div class="av">${initial(p.cliente.nome)}</div>
+    <div class="m-main"><b>${esc(p.cliente.nome)}</b>${p.status === 'convidada' ? '<span class="st convidada">convidada</span>' : ''}${p.origem === 'profissional' ? '' : ''}
+    <div class="meta">${esc(p.servico)} · ${durTxt(p.duracao)} · ${esc(p.disponibilidade_texto)}</div>
+    <div class="meta"><a href="${esc(waLink(p.cliente.whatsapp, ''))}" target="_blank" rel="noopener">${esc(p.cliente.whatsapp_fmt)}</a>${p.observacao ? ` · “${esc(p.observacao)}”` : ''}</div></div>
+    <button class="del" data-del="${p.id}" data-n="${esc(p.cliente.nome)}" aria-label="Tirar da fila">✕</button></div>`;
+}
+async function tabFila(v) {
+  const [{ pedidos }, { servicos }, painel] = await Promise.all([api('GET', '/api/pro/lista'), api('GET', '/api/pro/servicos'), api('GET', '/api/pro/painel')]);
+  v.innerHTML = `${servicos.length ? `<div class="card"><h2><span class="step">+</span>Quem pediu encaixe?</h2><p class="sub">Suas clientes entram sozinhas pelo link do estúdio. Pediu por mensagem? Coloque aqui.</p>
+      <button class="btn block" id="abrir">Colocar alguém na fila</button><form id="fm" class="grid hidden" novalidate>
+      <div class="grid g2"><div><label class="f">Apelido</label><input class="in" id="m-nome" placeholder="Ex.: Ju"></div><div><label class="f">WhatsApp</label><input class="in" id="m-tel" type="tel" inputmode="tel" placeholder="(11) 98765-4321"></div></div>
+      <div><label class="f">Serviço</label><select class="in" id="m-svc">${servicos.map((s) => `<option value="${s.id}">${esc(s.nome)} · ${durTxt(s.duracao)}</option>`).join('')}</select></div>
+      <div><label class="f">Dias que pode</label><div class="chips" id="m-dias">${DIAS.map((d, k) => `<span class="chip ${k > 0 ? 'on' : ''}" data-d="${k}" role="button">${d}</span>`).join('')}</div></div>
+      <div class="grid g2"><div><label class="f">A partir das</label><select class="in" id="m-ini">${timeOpts('08:00')}</select></div><div><label class="f">Até as</label><select class="in" id="m-fim">${timeOpts('20:00')}</select></div></div>
+      <button class="cta main" type="submit">Colocar na fila</button><div class="msg"></div></form></div>` : '<div class="card"><h2>Cadastre seus serviços</h2><p class="sub">A duração de cada serviço decide quem cabe na vaga.</p><button class="btn main block" data-nav="/app/painel/servicos">Cadastrar serviços</button></div>'}
+    <div class="listhead"><h3>Fila de encaixe</h3><span>ordem de pedido</span></div>
+    ${pedidos.length ? pedidos.map(qItem).join('') : '<div class="empty"><span class="big">💅</span>A fila está vazia. Compartilhe o link do estúdio: quem pedir encaixe aparece aqui.</div>'}
+    <div class="listhead" style="margin-top:18px"><h3>Encaixes confirmados</h3><span>próximos dias</span></div>
+    ${painel.confirmados.length ? painel.confirmados.map((p, i) => `<div class="q-item" style="animation-delay:${i * 50}ms"><div class="av">${initial(p.cliente.nome)}</div><div class="m-main"><b>${esc(p.cliente.nome)}</b><span class="st confirmado">confirmado</span>
+      <div class="meta">${dateBR(p.data)} às ${fmtHora(p.inicio)} · ${esc(p.servico)}</div></div></div>`).join('') : '<p class="muted" style="margin:0 2px">Nenhum encaixe confirmado para os próximos dias.</p>'}
+    <p class="center mt"><button class="link-btn" data-nav="/app/painel/historico">Ver histórico</button></p>`;
+  bindNav(v);
+  const ab = $('#abrir', v);
+  if (ab) {
+    ab.addEventListener('click', () => { ab.classList.add('hidden'); $('#fm').classList.remove('hidden'); $('#m-nome').focus(); });
+    $$('#m-dias .chip', v).forEach((c) => c.addEventListener('click', () => c.classList.toggle('on')));
+    $('#fm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const dias = $$('#m-dias .chip.on', v).map((c) => +c.dataset.d);
+      try { await api('POST', '/api/pro/lista', { nome: $('#m-nome').value, whatsapp: $('#m-tel').value, servico_id: +$('#m-svc').value, disponibilidade: [{ dias, inicio: $('#m-ini').value, fim: $('#m-fim').value }] }); toast('Colocada na fila ✓'); viewPainel('fila'); }
+      catch (err) { showErr($('#fm .msg'), err); }
+    });
+  }
+  $$('[data-del]', v).forEach((b) => b.addEventListener('click', () => modal(`<h3>Tirar ${esc(b.dataset.n)} da fila?</h3><p class="sub">O pedido vai para o histórico e a cliente vê o novo status.</p>
+      <button class="btn main block" data-a="encerrar">Encerrar pedido</button><button class="btn no block mt" data-a="recusar">Recusar pedido</button><button class="btn block mt" data-close>Voltar</button>`, (s, close) => {
+    $$('[data-a]', s).forEach((x) => x.addEventListener('click', async () => {
+      try { await api('POST', `/api/pro/pedidos/${b.dataset.del}/${x.dataset.a}`, {}); close(); toast(x.dataset.a === 'recusar' ? 'Pedido recusado' : 'Pedido encerrado'); viewPainel('fila'); }
+      catch (e) { toast(e.message); }
+    }));
+  })));
+}
+
+// ---------- Vaga: encontrar encaixe ----------
+let vagaState = null;
+async function tabVaga(v) {
+  if (!MSGS) MSGS = await api('GET', '/api/pro/mensagens');
+  const q = new URLSearchParams(R.search());
+  vagaState = { data: q.get('data') || todayISO(), inicio: q.get('inicio') || '15:00', fim: q.get('fim') || '16:30', margem: 0, res: null, sel: null };
+  v.innerHTML = `<div class="card"><h2><span class="step">1</span>Qual horário abriu?</h2><p class="sub">Digite a janela que realmente ficou livre.</p>
+    <form id="fv" class="grid" novalidate>
+      <div><label class="f">Dia</label><div class="chips" id="dch"><span class="chip" data-dd="0" role="button">Hoje</span><span class="chip" data-dd="1" role="button">Amanhã</span><span class="chip" data-dd="x" role="button">Outro dia</span><span class="dlabel" id="dlab"></span></div>
+      <input class="in mt hidden" type="date" id="v-data" value="${esc(vagaState.data)}"></div>
+      <div class="grid g2"><div><label class="f" for="v-ini">Das</label><select class="in" id="v-ini">${timeOpts(vagaState.inicio)}</select></div>
+      <div><label class="f" for="v-fim">Até</label><select class="in" id="v-fim">${timeOpts(vagaState.fim)}</select></div></div>
+      <div><label class="f">Margem para preparar o próximo atendimento</label><div class="chips" id="mch">${[[0, 'Sem margem'], [10, '10 min'], [15, '15 min'], [20, '20 min']].map(([m, l]) => `<span class="chip ${m === 0 ? 'on' : ''}" data-m="${m}" role="button">${l}</span>`).join('')}</div></div>
+      <div class="tl" id="tl"></div>
+      <button class="cta main" type="submit">Ver quem cabe nessa vaga</button><div class="msg"></div></form></div>
+    ${P.vagas_abertas.length ? `<div class="card"><h3>Vagas abertas</h3>${P.vagas_abertas.map((s) => `<div class="appt"><div class="h">${fmtHora(s.inicio)}</div><div class="main"><b>${dateBR(s.data)} · ${fmtHora(s.inicio)}–${fmtHora(s.fim)}</b></div><button class="btn sm" data-vaga="${s.id}" type="button">Ver quem cabe</button></div>`).join('')}</div>` : ''}
+    <div id="res"></div>`;
+  const setDay = (dd) => {
+    if (dd === 'x') { $('#v-data').classList.remove('hidden'); } else { $('#v-data').classList.add('hidden'); $('#v-data').value = addDays(todayISO(), +dd); }
+    vagaState.data = $('#v-data').value; drawDay(dd);
+  };
+  const drawDay = (dd) => {
+    const d = $('#v-data').value;
+    const k = dd ?? (d === todayISO() ? '0' : d === addDays(todayISO(), 1) ? '1' : 'x');
+    $$('#dch .chip', v).forEach((c) => c.classList.toggle('on', c.dataset.dd === k));
+    if (k === 'x') $('#v-data').classList.remove('hidden');
+    $('#dlab').textContent = d ? `${dateBR(d)} · ${DIAS_FULL[weekday(d)]}` : '';
+    drawTimeline();
+  };
+  $$('#dch .chip', v).forEach((c) => c.addEventListener('click', () => setDay(c.dataset.dd)));
+  $('#v-data').addEventListener('change', () => { vagaState.data = $('#v-data').value; drawDay(); });
+  $('#v-ini').addEventListener('change', drawTimeline); $('#v-fim').addEventListener('change', drawTimeline);
+  $$('#mch .chip', v).forEach((c) => c.addEventListener('click', () => { $$('#mch .chip', v).forEach((x) => x.classList.toggle('on', x === c)); vagaState.margem = +c.dataset.m; drawTimeline(); }));
+  $$('[data-vaga]', v).forEach((b) => b.addEventListener('click', () => loadSlot(b.dataset.vaga)));
+  $('#fv').addEventListener('submit', async (e) => {
+    e.preventDefault(); $('#fv .msg').innerHTML = '';
+    try { const r = await api('POST', '/api/pro/vagas', { data: $('#v-data').value, inicio: $('#v-ini').value, fim: $('#v-fim').value, margem: vagaState.margem }); showFits(r, true); }
+    catch (err) { showErr($('#fv .msg'), err); }
+  });
+  drawDay();
+  if (q.get('vaga')) loadSlot(q.get('vaga'));
+}
+async function loadSlot(id) {
+  try {
+    const r = await api('GET', '/api/pro/vagas/' + encodeURIComponent(id));
+    $('#v-data').value = r.vaga.data; $('#v-ini').value = r.vaga.inicio; $('#v-fim').value = r.vaga.fim;
+    vagaState.margem = r.vaga.margem || 0;
+    $$('#mch .chip').forEach((x) => x.classList.toggle('on', +x.dataset.m === vagaState.margem));
+    $('#v-data').dispatchEvent(new Event('change'));
+    showFits(r, true);
+  } catch (e) { toast(e.message); }
+}
+function drawTimeline(fill) {
+  const tl = $('#tl'); if (!tl) return;
+  const s = toMin($('#v-ini').value), e = toMin($('#v-fim').value), len = e - s, d = $('#v-data').value;
+  let bar = '<div class="tl-free">Escolha um intervalo válido</div>';
+  if (len > 0) {
+    if (fill) {
+      const off = (fill.start - s) / len * 100, pct = Math.min(100 - off, fill.dur / len * 100), mp = Math.min(100 - off - pct, vagaState.margem / len * 100);
+      bar = `<div class="tl-fill" style="left:calc(${off}% + 4px);width:calc(${pct}% - 8px)">${esc(fill.name)} · ${fmtHora(fill.start)}–${fmtHora(fill.start + fill.dur)}</div>${mp > 0 ? `<div class="tl-margin" style="left:${off + pct}%;width:${mp}%"></div>` : ''}`;
+    } else bar = `<div class="tl-free">${durTxt(len)} livres</div>`;
+  }
+  tl.innerHTML = `<div class="tl-top"><span>${fmtHora(s)}</span><span>${d ? `${dateBR(d)} · ${DIAS_FULL[weekday(d)]}` : ''}</span><span>${fmtHora(e)}</span></div><div class="tl-bar">${bar}</div>`;
+}
+function fitCard(f, i) {
   const p = f.pedido;
-  const tid = vaga.data === todayISO() ? 'hoje' : 'outro';
-  const msg = fillMsg(tplText(tid), p, vaga, f.sugestao);
-  box.innerHTML = `<div class="composer"><h3>Convite para ${esc(first(p.cliente.nome))}</h3>
-    <label class="f" for="cmsg">Mensagem (você pode editar)</label><textarea class="in" id="cmsg">${esc(msg)}</textarea>
-    <div class="bubble" id="prev">${esc(msg)}</div>
+  return `<div class="match fit ${vagaState.sel === p.id ? 'sel' : ''}" data-id="${p.id}" style="animation-delay:${i * 90}ms" role="button" tabindex="0">
+    <div class="av">${initial(p.cliente.nome)}</div><div class="m-main"><b>${esc(p.cliente.nome)}</b>${f.convidada_nesta_vaga ? '<span class="st convidada" style="margin-left:6px">convidada</span>' : ''}
+    <div class="meta">${esc(p.servico)} · ${durTxt(p.duracao)} · ${esc(p.disponibilidade_texto)}</div>
+    <span class="tag ok">✓ Cabe: ${fmtHora(f.sugestao)}–${fmtHora(f.fim)}</span></div><div class="go">›</div></div>`;
+}
+function noFitCard(n, i) {
+  const p = n.pedido;
+  return `<div class="match nofit" style="animation-delay:${i * 90}ms"><div class="av">${initial(p.cliente.nome)}</div><div class="m-main"><b>${esc(p.cliente.nome)}</b>
+    <div class="meta">${esc(p.servico)} · ${durTxt(p.duracao)} · ${esc(p.disponibilidade_texto)}</div><span class="tag no">✕ ${esc(n.motivo)}</span></div></div>`;
+}
+function showFits(r, scroll) {
+  const res = $('#res'), vaga = r.vaga;
+  vagaState.res = r;
+  R.set('/app/painel/vaga?vaga=' + vaga.id, true);
+  if (vaga.status !== 'aberta') {
+    res.innerHTML = `<div class="card"><h2>Vaga ${vaga.status === 'preenchida' ? 'preenchida ✓' : 'cancelada'}</h2>${r.confirmado ? `<p class="sub">${esc(r.confirmado.cliente.nome)} · ${dateBR(r.confirmado.data)} às ${fmtHora(r.confirmado.inicio)} · ${esc(r.confirmado.servico)}</p>` : ''}<button class="btn block mt" id="nova" type="button">Nova vaga</button></div>`;
+    $('#nova').addEventListener('click', () => nav('/app/painel/vaga')); return;
+  }
+  const fits = r.compativeis, no = r.nao_cabem || [];
+  if (vagaState.sel && !fits.find((f) => f.pedido.id === vagaState.sel)) vagaState.sel = null;
+  res.innerHTML = `<div class="res-head"><h3>${fits.length ? (fits.length === 1 ? '1 cliente cabe nessa vaga' : fits.length + ' clientes cabem nessa vaga') : 'Ninguém da fila cabe'}</h3><span>${fmtHora(vaga.inicio)}–${fmtHora(vaga.fim)}</span></div>
+    ${!fits.length && !no.length ? '<div class="empty"><span class="big">💅</span>Sua fila está vazia. Compartilhe o link do estúdio para as clientes pedirem encaixe.</div>' : ''}
+    ${!fits.length && no.length ? '<div class="empty"><span class="big">🗓️</span>Nenhuma cliente da fila encaixa nesse intervalo. Veja os motivos abaixo.</div>' : ''}
+    ${fits.map(fitCard).join('')}
+    ${no.length ? `<details class="others" ${fits.length ? '' : 'open'}><summary>${no.length} não ${no.length > 1 ? 'cabem' : 'cabe'} nessa vaga</summary>${no.map(noFitCard).join('')}</details>` : ''}
+    <div id="composer"></div>
+    <p class="center"><button class="link-btn" id="cancv" type="button">Cancelar esta vaga</button></p>`;
+  $('#cancv').addEventListener('click', async () => { if (!(await ask('Cancelar esta vaga?'))) return; try { await api('POST', `/api/pro/vagas/${vaga.id}/cancelar`, {}); toast('Vaga cancelada'); nav('/app/painel/vaga'); } catch (e) { toast(e.message); } });
+  $$('#res .match.fit').forEach((el) => el.addEventListener('click', () => pick(+el.dataset.id, true)));
+  const f = vagaState.sel && fits.find((x) => x.pedido.id === vagaState.sel);
+  drawTimeline(f ? { name: first(f.pedido.cliente.nome), start: toMin(f.sugestao), dur: f.pedido.duracao } : null);
+  if (f) composer(f, vaga, false);
+  if (scroll) res.scrollIntoView({ behavior: 'smooth', block: 'start' });
+}
+function pick(id, scroll) {
+  vagaState.sel = id;
+  const f = vagaState.res.compativeis.find((x) => x.pedido.id === id);
+  $$('#res .match.fit').forEach((el) => el.classList.toggle('sel', +el.dataset.id === id));
+  drawTimeline({ name: first(f.pedido.cliente.nome), start: toMin(f.sugestao), dur: f.pedido.duracao });
+  composer(f, vagaState.res.vaga, scroll);
+}
+const hhmmNow = () => new Date().toTimeString().slice(0, 5);
+function composer(f, vaga, scroll) {
+  const box = $('#composer'), p = f.pedido;
+  const hoje = vaga.data === todayISO();
+  const msg = fillMsg(tplText(hoje ? 'hoje' : 'outro'), p, vaga, f.sugestao);
+  box.innerHTML = `<div class="composer"><div class="who"><div class="av">${initial(p.cliente.nome)}</div><div><b>Convite para ${esc(first(p.cliente.nome))}</b>
+      <span>${hoje ? 'Vaga de hoje' : 'Vaga de ' + dateBR(vaga.data)} · ${fmtHora(f.sugestao)} · ${esc(p.servico)}</span></div></div>
+    <label class="f" for="cmsg">Mensagem editável</label><textarea class="in" id="cmsg">${esc(msg)}</textarea>
+    <div class="bubble" id="prev">${esc(msg)}<small>prévia · ${hhmmNow()} ✓✓</small></div>
     <div class="actions">
-      <a class="btn wa full" id="bwa" href="${esc(waLink(p.cliente.whatsapp, msg))}" target="_blank" rel="noopener">Abrir no WhatsApp</a>
-      <button class="btn" id="bcp">Copiar texto</button><button class="btn" id="bprazo">+ Prazo</button>
-      <button class="btn main full" id="bconf">Confirmar vaga às ${fmtHora(f.sugestao)}</button>
-      <button class="btn" id="bnp">Não pode dessa vez</button><button class="btn no" id="benc">Encerrar pedido</button>
-    </div><div class="msg"></div></div>`;
-  const ta = $('#cmsg', box), prev = $('#prev', box), bwa = $('#bwa', box);
-  const sync = () => { prev.textContent = ta.value; bwa.href = waLink(p.cliente.whatsapp, ta.value); };
+      <button class="btn copy full" id="bcp" type="button">📋 Copiar convite</button>
+      <a class="btn wa2" id="bwa" href="${esc(waLink(p.cliente.whatsapp, msg))}" target="_blank" rel="noopener">Abrir no WhatsApp</a>
+      <button class="btn" id="bprazo" type="button">+ Prazo de resposta</button>
+      <button class="btn" id="bconf" type="button">✓ Ela confirmou</button>
+      <button class="btn" id="bnext" type="button">Chamar a próxima</button>
+    </div>
+    <p class="center"><button class="link-btn" id="benc" type="button" style="font-size:12.5px">Encerrar o pedido de ${esc(first(p.cliente.nome))}</button></p>
+    <div class="msg"></div></div>`;
+  const ta = $('#cmsg'), prev = $('#prev'), bwa = $('#bwa');
+  const sync = () => { prev.innerHTML = `${esc(ta.value)}<small>prévia · ${hhmmNow()} ✓✓</small>`; bwa.href = waLink(p.cliente.whatsapp, ta.value); };
   ta.addEventListener('input', sync);
   const registra = (canal) => fetch(`/api/pro/pedidos/${p.id}/convite`, { method: 'POST', keepalive: true, credentials: 'same-origin', headers: { 'x-ee': '1', 'Content-Type': 'application/json' }, body: JSON.stringify({ vaga_id: vaga.id, canal }) }).catch(() => {});
   bwa.addEventListener('click', () => { registra('whatsapp'); toast('Convite registrado'); });
-  $('#bcp', box).addEventListener('click', async () => { await copy(ta.value); registra('copia'); toast('Texto copiado ✓ Convite registrado'); });
-  $('#bprazo', box).addEventListener('click', () => { ta.value = ta.value.trim() + '\n\n' + fillMsg(tplText('prazo'), p, vaga, f.sugestao); sync(); });
-  $('#bnp', box).addEventListener('click', async () => { try { await api('POST', `/api/pro/pedidos/${p.id}/nao-pode`, { vaga_id: vaga.id }); toast('Ela continua na lista. Chame a próxima.'); refreshSlot(vaga.id); } catch (e) { showErr($('.msg', box), e); } });
-  $('#benc', box).addEventListener('click', async () => { if (!(await ask('Encerrar o pedido de ' + p.cliente.nome + '?'))) return; try { await api('POST', `/api/pro/pedidos/${p.id}/encerrar`, {}); toast('Pedido encerrado'); refreshSlot(vaga.id); } catch (e) { showErr($('.msg', box), e); } });
-  $('#bconf', box).addEventListener('click', async (e) => {
-    busy(e.target, true, 'Confirmando…');
+  $('#bcp').addEventListener('click', async (e) => {
+    const b = e.currentTarget;
+    await copy(ta.value); registra('copia');
+    b.classList.add('done'); b.textContent = '✓ Convite copiado';
+    toast(`Copiado! Cole na conversa com ${first(p.cliente.nome)} no WhatsApp`);
+    setTimeout(() => { b.classList.remove('done'); b.textContent = '📋 Copiar convite'; }, 2600);
+  });
+  $('#bprazo').addEventListener('click', () => { ta.value = ta.value.trim() + '\n\n' + fillMsg(tplText('prazo'), p, vaga, f.sugestao); sync(); });
+  $('#bnext').addEventListener('click', async () => {
+    try {
+      await api('POST', `/api/pro/pedidos/${p.id}/nao-pode`, { vaga_id: vaga.id });
+      const r = await api('GET', '/api/pro/vagas/' + vaga.id);
+      const nx = r.compativeis[0];
+      vagaState.sel = nx ? nx.pedido.id : null;
+      showFits(r, false);
+      toast(nx ? `${first(p.cliente.nome)} continua na fila. Agora: ${first(nx.pedido.cliente.nome)}` : `${first(p.cliente.nome)} continua na fila. Não há outra cliente para essa vaga.`);
+    } catch (e) { showErr($('.msg', box), e); }
+  });
+  $('#benc').addEventListener('click', async () => { if (!(await ask('Encerrar o pedido de ' + p.cliente.nome + '?'))) return; try { await api('POST', `/api/pro/pedidos/${p.id}/encerrar`, {}); toast('Pedido encerrado'); vagaState.sel = null; showFits(await api('GET', '/api/pro/vagas/' + vaga.id)); } catch (e) { showErr($('.msg', box), e); } });
+  $('#bconf').addEventListener('click', async (e) => {
+    const bc = e.currentTarget;
+    busy(bc, true, 'Confirmando…');
     try {
       const r = await api('POST', `/api/pro/pedidos/${p.id}/confirmar`, { vaga_id: vaga.id });
       const conf = fillMsg(tplText('conf'), p, vaga, f.sugestao);
       const auto = r.whatsapp_automatico && r.whatsapp_automatico.enviado;
       $('#res').innerHTML = `<div class="card center"><div style="font-size:44px">🎉</div><h2>Vaga confirmada!</h2>
         <p class="sub">${esc(p.cliente.nome)} · ${dateBR(r.data)} às ${fmtHora(r.horario)} · ${esc(p.servico)}</p>
-        ${auto ? '<div class="info">Confirmação enviada automaticamente pelo seu WhatsApp comercial.</div>' : `<div class="bubble" style="text-align:left">${esc(conf)}</div>
-        <div class="row"><a class="btn wa" href="${esc(waLink(p.cliente.whatsapp, conf))}" target="_blank" rel="noopener">Enviar confirmação</a><button class="btn" id="cc">Copiar</button></div>`}
+        ${auto ? '<div class="info">Confirmação enviada automaticamente pelo seu WhatsApp comercial.</div>' : `<div class="bubble" style="text-align:left">${esc(conf)}<small>prévia · ${hhmmNow()} ✓✓</small></div>
+        <div class="actions"><button class="btn copy" id="cc" type="button">📋 Copiar confirmação</button><a class="btn wa2" href="${esc(waLink(p.cliente.whatsapp, conf))}" target="_blank" rel="noopener">Abrir no WhatsApp</a></div>`}
         <p class="muted mt">A cliente já vê o encaixe confirmado na área dela.</p>
-        <button class="btn block mt" data-nav="/app/painel">Voltar ao início</button></div>`;
-      bindNav($('#res'));
-      const cc = $('#cc'); if (cc) cc.addEventListener('click', async () => { await copy(conf); toast('Copiado ✓'); });
+        <button class="btn block mt" id="nova" type="button">Nova vaga</button></div>`;
+      $('#nova').addEventListener('click', () => nav('/app/painel/vaga'));
+      const cc = $('#cc'); if (cc) cc.addEventListener('click', async () => { await copy(conf); cc.classList.add('done'); cc.textContent = '✓ Copiado'; });
+      drawTimeline({ name: first(p.cliente.nome), start: toMin(r.horario), dur: p.duracao });
     } catch (err) {
-      busy(e.target, false); showErr($('.msg', box), err);
-      if (err.data && err.data.preenchida) setTimeout(() => refreshSlot(vaga.id), 1200);
+      busy(bc, false); showErr($('.msg', box), err);
+      if (err.data && err.data.preenchida) setTimeout(async () => { try { showFits(await api('GET', '/api/pro/vagas/' + vaga.id)); } catch (_) { /* */ } }, 1200);
     }
   });
-  box.scrollIntoView({ behavior: 'smooth', block: 'nearest' });
+  if (scroll) box.scrollIntoView({ behavior: 'smooth', block: 'start' });
 }
-async function refreshSlot(id) { try { showFits(await api('GET', '/api/pro/vagas/' + id)); } catch (e) { toast(e.message); } }
 
 // ---------- Serviços ----------
 async function tabServicos(v) {
@@ -672,12 +827,19 @@ async function tabServicos(v) {
 }
 
 // ---------- Histórico ----------
+function reqItem(p, i) {
+  return `<div class="q-item" style="animation-delay:${i * 40}ms"><div class="av">${initial(p.cliente.nome)}</div><div class="m-main">
+    <b>${esc(p.cliente.nome)}</b><span class="st ${esc(p.status)}">${esc(STATUS[p.status])}</span>
+    <div class="meta">${esc(p.servico)} · ${durTxt(p.duracao)}${p.status === 'confirmado' && p.data ? ` · ${dateBR(p.data)} às ${fmtHora(p.inicio)}` : ''}</div>
+    ${p.motivo && p.status !== 'confirmado' ? `<div class="meta">${esc(p.motivo)}</div>` : ''}
+    <div class="meta"><a href="${esc(waLink(p.cliente.whatsapp, ''))}" target="_blank" rel="noopener">${esc(p.cliente.whatsapp_fmt)}</a></div></div></div>`;
+}
 async function tabHistorico(v) {
   const { pedidos } = await api('GET', '/api/pro/historico');
   let filtro = 'todos';
   const draw = () => {
     const list = pedidos.filter((p) => filtro === 'todos' || p.status === filtro);
-    $('#hl', v).innerHTML = list.length ? list.map((p, i) => reqItem(p, i, false)).join('') : '<div class="empty">Nada por aqui ainda.</div>';
+    $('#hl', v).innerHTML = list.length ? list.map((p, i) => reqItem(p, i)).join('') : '<div class="empty">Nada por aqui ainda.</div>';
   };
   v.innerHTML = `<div class="card"><h2>Histórico</h2><p class="sub">Pedidos confirmados, recusados e encerrados.</p>
     <div class="chips" id="hf">${[['todos', 'Todos'], ['confirmado', 'Confirmados'], ['recusado', 'Recusados'], ['encerrado', 'Encerrados']].map(([k, l]) => `<span class="chip ${k === 'todos' ? 'on' : ''}" data-f="${k}" role="button">${l}</span>`).join('')}</div></div><div id="hl"></div>`;
@@ -731,7 +893,7 @@ async function tabAgenda(v) {
       const r = await api('POST', `/api/pro/agenda/${b.dataset.can}/cancelar`, {});
       modal(`<h3>Atendimento cancelado</h3><p class="sub">Abriu uma vaga em ${dateBR(r.vaga.data)}, ${fmtHora(r.vaga.inicio)}–${fmtHora(r.vaga.fim)}. Quer ver quem da lista cabe nela?</p>
         <button class="btn main block" id="ver">Encontrar encaixe</button><button class="btn block mt" data-close>Agora não</button>`, (s, close) => {
-        $('#ver', s).addEventListener('click', () => { close(); nav(`/app/painel/encaixe?data=${r.vaga.data}&inicio=${r.vaga.inicio}&fim=${r.vaga.fim}`); });
+        $('#ver', s).addEventListener('click', () => { close(); nav(`/app/painel/vaga?data=${r.vaga.data}&inicio=${r.vaga.inicio}&fim=${r.vaga.fim}`); });
       });
       tabAgenda(v);
     } catch (e) { toast(e.message); }
@@ -791,15 +953,6 @@ async function tabWhatsapp(v) {
   });
   const desc = $('#desc', v); if (desc) desc.addEventListener('click', async () => { if (!(await ask('Desconectar o número?'))) return; await api('POST', '/api/pro/whatsapp/desconectar', {}); tabWhatsapp(v); });
   $('#w-h', v).addEventListener('change', async (e) => { try { await api('PATCH', '/api/pro/estudio', { lembrete_horas: +e.target.value }); toast('Lembrete ajustado'); } catch (err) { toast(err.message); } });
-}
-
-// ---------- Mensagens e guia ----------
-async function tabMensagens(v) {
-  if (!MSGS) MSGS = await api('GET', '/api/pro/mensagens');
-  v.innerHTML = `<div class="card"><h2>Guia rápido</h2>${MSGS.guia.map((g, i) => `<div class="row" style="align-items:flex-start;gap:10px;margin-top:10px"><span class="st" style="margin:0">${i + 1}</span><p style="flex:1;font-size:14.5px">${esc(g)}</p></div>`).join('')}</div>
-    <div class="card"><h2>8 mensagens prontas</h2><p class="sub">Toque para copiar. Os campos entre colchetes são preenchidos no convite.</p>
-    ${MSGS.mensagens.map((m, i) => `<div class="item" style="display:block"><b style="color:var(--vinho)">${i + 1}. ${esc(m.t)}</b><p style="font-size:14px;margin-top:6px">${esc(m.m.replaceAll('[link]', P.estudio.link))}</p><button class="btn sm mt" data-c="${i}">Copiar texto</button></div>`).join('')}</div>`;
-  $$('[data-c]', v).forEach((b) => b.addEventListener('click', async () => { await copy(MSGS.mensagens[+b.dataset.c].m.replaceAll('[link]', P.estudio.link)); toast('Copiado ✓'); }));
 }
 
 // ---------- Conta ----------
@@ -871,7 +1024,8 @@ async function render() {
   if (p === '/app/entrar') return viewEntrar();
   if (p === '/app/profissional') return viewProGate();
   if (p === '/app/cliente') return viewClienteGate();
-  if ((m = p.match(/^\/app\/painel(?:\/([a-z]+))?$/))) return viewPainel(m[1] || 'inicio');
+  if (p === '/app/meus-estudios') return viewMeusEstudios();
+  if ((m = p.match(/^\/app\/painel(?:\/([a-z]+))?$/))) return viewPainel(m[1] || 'vaga');
   if ((m = p.match(/^\/ativar\/([^/]+)$/))) return viewAtivar(m[1]);
   if ((m = p.match(/^\/studio\/([a-z0-9-]+)/i))) return viewStudio(m[1].toLowerCase());
   if (p === '/dev') return viewDev();

@@ -4,7 +4,7 @@ const path = require('node:path');
 const config = require('./lib/config');
 const U = require('./lib/util');
 const { router, readBody, parseCookies, send, serveFile } = require('./lib/http');
-const { normalizeAvailability, findFits, suggestStart, describeAvailability } = require('./lib/match');
+const { normalizeAvailability, findFits, suggestStart, explainNoFit, describeAvailability } = require('./lib/match');
 const { makeProviders } = require('./lib/providers');
 const { makeKiwify, verifySignature, PACOTES } = require('./lib/kiwify');
 
@@ -157,16 +157,26 @@ function createApp({ db, fetch: fetchFn } = {}) {
   }
   function fitsForSlot(studio, slot) {
     const rows = db.all(`${REQ_SELECT} WHERE r.studio_id = ? AND r.status IN ('pendente','convidada')`, studio.id);
-    const cands = rows.map((row) => ({ ...row, availability: JSON.parse(row.availability) }));
+    const margem = slot.margin_min || 0;
+    const cands = rows.map((row) => ({ ...row, availability: JSON.parse(row.availability), need: row.duration_min + margem }));
     const invited = new Set(db.all('SELECT request_id FROM invites WHERE slot_id = ? AND resultado IS NULL', slot.id).map((x) => x.request_id));
     const declined = new Set(db.all("SELECT request_id FROM invites WHERE slot_id = ? AND resultado = 'nao_pode'", slot.id).map((x) => x.request_id));
-    return findFits(cands, slot).filter((c) => !declined.has(c.id)).map((c, i) => ({
-      posicao: i + 1, pedido: proRequest(c), sugestao: U.hhmm(c.sugestao), sugestao_fmt: U.fmtHora(c.sugestao),
-      fim: U.hhmm(c.sugestao + c.duration_min), convidada_nesta_vaga: invited.has(c.id),
-    }));
+    const fits = findFits(cands, slot).filter((c) => !declined.has(c.id));
+    const fitIds = new Set(fits.map((c) => c.id));
+    return {
+      compativeis: fits.map((c, i) => ({
+        posicao: i + 1, pedido: proRequest(c), sugestao: U.hhmm(c.sugestao), sugestao_fmt: U.fmtHora(c.sugestao),
+        fim: U.hhmm(c.sugestao + c.duration_min), convidada_nesta_vaga: invited.has(c.id),
+      })),
+      nao_cabem: cands.filter((c) => !fitIds.has(c.id)).map((c) => ({
+        pedido: proRequest(c),
+        motivo: declined.has(c.id) ? 'Não pode dessa vez' : explainNoFit(c.availability, slot, c.need, c.duration_min),
+      })),
+    };
   }
+  const needFor = (row, slot) => row.duration_min + (slot.margin_min || 0);
   function slotOut(s) {
-    return { id: s.id, data: s.date, inicio: U.hhmm(s.start_min), fim: U.hhmm(s.end_min), status: s.status };
+    return { id: s.id, data: s.date, inicio: U.hhmm(s.start_min), fim: U.hhmm(s.end_min), margem: s.margin_min || 0, status: s.status };
   }
 
   // ---------- WhatsApp Automático ----------
@@ -460,7 +470,8 @@ function createApp({ db, fetch: fetchFn } = {}) {
     };
     if (!feats.has('base')) return out;
     const counts = Object.fromEntries(db.all('SELECT status, COUNT(*) AS n FROM requests WHERE studio_id = ? GROUP BY status', studio.id).map((x) => [x.status, x.n]));
-    out.contagem = { pendentes: (counts.pendente || 0) + (counts.convidada || 0), confirmados: counts.confirmado || 0, clientes: db.one('SELECT COUNT(*) AS n FROM memberships WHERE studio_id = ?', studio.id).n,
+    out.contagem = { pendentes: (counts.pendente || 0) + (counts.convidada || 0), confirmados: counts.confirmado || 0,
+      convites: db.one('SELECT COUNT(*) AS n FROM invites i JOIN requests r ON r.id = i.request_id WHERE r.studio_id = ?', studio.id).n, clientes: db.one('SELECT COUNT(*) AS n FROM memberships WHERE studio_id = ?', studio.id).n,
       servicos: db.one('SELECT COUNT(*) AS n FROM services WHERE studio_id = ? AND active = 1', studio.id).n };
     out.pendentes = db.all(`${REQ_SELECT} WHERE r.studio_id = ? AND r.status IN ('pendente','convidada') ORDER BY r.created_at LIMIT 5`, studio.id).map(proRequest);
     out.confirmados = db.all(`${REQ_SELECT} WHERE r.studio_id = ? AND r.status = 'confirmado' AND r.scheduled_date >= ? ORDER BY r.scheduled_date, r.scheduled_start LIMIT 10`, studio.id, U.todayLocal()).map(proRequest);
@@ -563,21 +574,25 @@ function createApp({ db, fetch: fetchFn } = {}) {
     const { studio } = requirePro(ctx);
     const { data, inicio, fim } = ctx.body;
     const a = U.toMin(inicio), b = U.toMin(fim);
+    const margem = ctx.body.margem === undefined ? 0 : Number(ctx.body.margem);
+    if (!Number.isInteger(margem) || margem < 0 || margem > 60) throw new HttpError(400, 'Margem inválida.');
     if (!U.isDate(data)) throw new HttpError(400, 'Informe a data da vaga.');
     if (a === null || b === null || b <= a) throw new HttpError(400, 'O horário final precisa ser depois do inicial.');
     if (data < U.addDays(U.todayLocal(), -1)) throw new HttpError(400, 'Essa data já passou.');
     let slot = db.one("SELECT * FROM slots WHERE studio_id = ? AND date = ? AND start_min = ? AND end_min = ? AND status = 'aberta'", studio.id, data, a, b);
+    if (slot && slot.margin_min !== margem) { db.run('UPDATE slots SET margin_min = ? WHERE id = ?', margem, slot.id); slot.margin_min = margem; }
     if (!slot) {
-      const id = Number(db.run('INSERT INTO slots (studio_id, date, start_min, end_min, created_at) VALUES (?,?,?,?,?)', studio.id, data, a, b, now()).lastInsertRowid);
+      const id = Number(db.run('INSERT INTO slots (studio_id, date, start_min, end_min, margin_min, created_at) VALUES (?,?,?,?,?,?)', studio.id, data, a, b, margem, now()).lastInsertRowid);
       slot = db.one('SELECT * FROM slots WHERE id = ?', id);
     }
-    return { vaga: slotOut(slot), compativeis: fitsForSlot(studio, slot) };
+    return { vaga: slotOut(slot), ...fitsForSlot(studio, slot) };
   });
   r.get('/api/pro/vagas/:id', (ctx) => {
     const { studio } = requirePro(ctx);
     const slot = getStudioSlot(studio.id, ctx.params.id);
     const conf = db.one(`${REQ_SELECT} WHERE r.slot_id = ? AND r.status = 'confirmado'`, slot.id);
-    return { vaga: slotOut(slot), compativeis: slot.status === 'aberta' ? fitsForSlot(studio, slot) : [], confirmado: conf ? proRequest(conf) : null };
+    const f = slot.status === 'aberta' ? fitsForSlot(studio, slot) : { compativeis: [], nao_cabem: [] };
+    return { vaga: slotOut(slot), ...f, confirmado: conf ? proRequest(conf) : null };
   });
   r.post('/api/pro/vagas/:id/cancelar', (ctx) => {
     const { studio } = requirePro(ctx);
@@ -598,7 +613,7 @@ function createApp({ db, fetch: fetchFn } = {}) {
     const slot = getStudioSlot(studio.id, ctx.body.vaga_id);
     if (slot.status !== 'aberta') throw new HttpError(409, 'Essa vaga já foi preenchida.');
     if (!['pendente', 'convidada'].includes(row.status)) throw new HttpError(409, 'Esse pedido já foi finalizado.');
-    const start = suggestStart(JSON.parse(row.availability), slot, row.duration_min);
+    const start = suggestStart(JSON.parse(row.availability), slot, needFor(row, slot));
     if (start === null) throw new HttpError(409, 'Essa cliente não cabe nessa vaga.');
     db.tx(() => {
       db.run('INSERT INTO invites (request_id, slot_id, start_min, canal, created_at) VALUES (?,?,?,?,?)', row.id, slot.id, start, ctx.body.canal === 'copia' ? 'copia' : 'whatsapp', now());
@@ -632,7 +647,7 @@ function createApp({ db, fetch: fetchFn } = {}) {
         if (slot.status !== 'aberta') throw new HttpError(409, 'Essa vaga já foi preenchida por outro encaixe.', { preenchida: true });
         const row = getStudioRequest(studio.id, reqId);
         if (!['pendente', 'convidada'].includes(row.status)) throw new HttpError(409, 'Esse pedido já foi finalizado.');
-        const start = suggestStart(JSON.parse(row.availability), slot, row.duration_min);
+        const start = suggestStart(JSON.parse(row.availability), slot, needFor(row, slot));
         if (start === null) throw new HttpError(409, 'Essa cliente não cabe nessa vaga.');
         db.run("UPDATE requests SET status = 'confirmado', slot_id = ?, scheduled_date = ?, scheduled_start = ?, updated_at = ? WHERE id = ?", slot.id, slot.date, start, now(), row.id);
         const upd = db.run("UPDATE slots SET status = 'preenchida' WHERE id = ? AND status = 'aberta'", slot.id);

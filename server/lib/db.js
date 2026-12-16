@@ -210,6 +210,9 @@ function open(file) {
   if (file !== ':memory:') fs.mkdirSync(path.dirname(file), { recursive: true });
   const db = new DatabaseSync(file);
   db.exec(SCHEMA);
+  // Migrações simples (colunas novas em bancos já existentes)
+  const cols = (t) => db.prepare(`PRAGMA table_info(${t})`).all().map((c) => c.name);
+  if (!cols('slots').includes('margin_min')) db.exec('ALTER TABLE slots ADD COLUMN margin_min INTEGER NOT NULL DEFAULT 0');
   // Transação síncrona: BEGIN IMMEDIATE trava a escrita até o COMMIT.
   db.tx = (fn) => {
     db.exec('BEGIN IMMEDIATE');
