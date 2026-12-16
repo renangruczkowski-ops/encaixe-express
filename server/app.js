@@ -1067,7 +1067,11 @@ function createApp({ db, fetch: fetchFn } = {}) {
       }
       if (p === '/sw.js') return serveFile(req, res, UI_DIR, 'sw.js', { 'Cache-Control': 'no-cache' }) || send(res, 404, 'Não encontrado');
       if (p.startsWith('/ui/') && serveFile(req, res, UI_DIR, p.slice(4), { 'Cache-Control': 'no-cache' })) return;
-      if (p === '/' || p === '/index.html') return serveFile(req, res, config.ROOT, 'index.html', { ...SEC, 'Cache-Control': 'no-cache' });
+      if (p === '/' || p === '/index.html') {
+        if (serveFile(req, res, config.ROOT, 'index.html', { ...SEC, 'Cache-Control': 'no-cache' })) return;
+        res.writeHead(302, { Location: '/app' });
+        return res.end();
+      }
       if (p === '/robots.txt') return send(res, 200, 'User-agent: *\nAllow: /$\nDisallow: /app\nDisallow: /studio/\nDisallow: /ativar/\nDisallow: /admin\nDisallow: /api/\n', { 'Content-Type': 'text/plain; charset=utf-8' });
       if (p.startsWith('/assets/') && serveFile(req, res, path.join(config.ROOT, 'assets'), p.slice(8), { 'Cache-Control': 'public, max-age=3600' })) return;
       return send(res, 404, 'Não encontrado');
